@@ -9,8 +9,8 @@ export function freshDeck(): Card[] {
 }
 
 /** Fisher–Yates with unbiased, cryptographically secure randomness. */
-export function shuffledDeck(): Card[] {
-  const deck = freshDeck();
+export function shuffledDeck(decks = 1): Card[] {
+  const deck = Array.from({ length: decks }, freshDeck).flat();
   for (let i = deck.length - 1; i > 0; i--) {
     const j = randomInt(i + 1);
     [deck[i], deck[j]] = [deck[j]!, deck[i]!];

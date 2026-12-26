@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
-import { MAX_INK, type InkChunk, type PersonView, type View } from "../shared/protocol.ts";
+import { MAX_INK, type Game, type InkChunk, type MemberView, type PersonView, type TableView, type View } from "../shared/protocol.ts";
 import { Ink, MAX_LINE, type Line } from "./Ink.tsx";
 import { PlayingCard } from "./PlayingCard.tsx";
 import { play } from "./sound.ts";
@@ -10,22 +10,30 @@ export interface Spot { x: number; y: number }
 /** Something thrown onto the table that disappears by itself. */
 export interface Floater { key: number; kind: "sticker" | "react" | "bubble" | "chips"; from?: string; text: string; at: Spot; to?: Spot; tilt?: number; anchor?: string | null; image?: string; typed?: boolean }
 
-/** Seats sit on a rounded rectangle, in play order, with you at the bottom. */
-export function seatSpots(view: View): Map<string, Spot> {
+/** Seats sit on a rounded rectangle, in play order, with you at the bottom. The blackjack dealer has the top to itself. */
+export function seatSpots(view: TableView & { game: Game }): Map<string, Spot> {
   const seated = view.people.filter((p) => p.seat !== null).sort((a, b) => a.seat! - b.seat!);
   const mine = Math.max(0, seated.findIndex((p) => p.id === view.you));
   const bend = (v: number) => Math.sign(v) * Math.abs(v) ** 0.72;
   return new Map(
     seated.map((p, i) => {
-      const angle = Math.PI / 2 + ((i - mine + seated.length) % seated.length) * ((2 * Math.PI) / seated.length);
+      const share = ((i - mine + seated.length) % seated.length) / seated.length;
+      const turn = view.game === "poker" ? share : share <= 0.5 ? share * 0.75 : 0.25 + share * 0.75;
+      const angle = Math.PI / 2 + turn * 2 * Math.PI;
       return [p.id, { x: 50 + 41 * bend(Math.cos(angle)), y: 50 + 36 * bend(Math.sin(angle)) }];
     }),
   );
 }
 
 /** Where a seat's bet lies: part of the way toward the middle. */
-export const betSpot = (s: Spot): Spot => ({ x: s.x + (50 - s.x) * 0.36, y: s.y + (50 - s.y) * 0.44 });
+export const betSpot = (s: Spot, game: Game): Spot => ({
+  x: s.x + (50 - s.x) * 0.36,
+  // Blackjack hands are taller, so bets in front of the lower seats lie further in.
+  y: s.y + (50 - s.y) * (game === "blackjack" && s.y > 60 ? 0.72 : 0.44),
+});
 export const POT: Spot = { x: 50, y: 35 };
+/** The blackjack dealer, who sits where the pot would be in poker. */
+export const HOUSE: Spot = { x: 50, y: 18 };
 
 /** The seat something was placed by, if any: see `Anchored`. */
 function seatNear(spots: Map<string, Spot>, at: Spot): string | null {
@@ -35,23 +43,20 @@ function seatNear(spots: Map<string, Spot>, at: Spot): string | null {
 }
 const round = (n: number) => Math.round(n * 10) / 10;
 
-const place = (s: Spot) => ({ left: `${s.x}%`, top: `${s.y}%` });
+export const place = (s: Spot) => ({ left: `${s.x}%`, top: `${s.y}%` });
 
-export function Stage({ view, deadline, floaters, armed, onPlace, lines, pen, onInk, children }: {
-  view: View;
-  deadline: number | null;
+export function Stage({ view, floaters, armed, onPlace, lines, pen, onInk, children }: {
+  view: TableView & { game: Game };
   floaters: Floater[];
   armed: string | null;
   onPlace: (x: number, y: number, anchor: string | null) => void;
   lines: Line[];
   pen: string | null;
   onInk: (chunk: InkChunk) => void;
-  children?: ReactNode;
+  /** The game itself: cards, seats and bets. */
+  children: ReactNode;
 }) {
   const spots = seatSpots(view);
-  const { hand } = view;
-  const best = new Set(hand?.result?.winners.flatMap((w) => hand.result!.hands[w.id]?.best ?? []));
-  const showdown = !!hand?.result?.showdown;
 
   const line = useRef<{ pointer: number; chunk: InkChunk; origin: Spot; last: Spot; count: number; sent: number } | null>(null);
   const spotOf = (e: PointerEvent<HTMLDivElement>): Spot => {
@@ -116,6 +121,28 @@ export function Stage({ view, deadline, floaters, armed, onPlace, lines, pen, on
           >{f.image ? <img src={f.image} alt={f.text} /> : f.text}</div>
         );
       })}
+      {children}
+      <Ink lines={lines} spots={spots} />
+      {floaters.filter((f) => f.kind !== "sticker").map((f) => {
+        const at = f.from && f.kind !== "chips" ? spots.get(f.from) ?? { x: 50, y: 92 } : f.at;
+        const vars = { ...place(at), "--tx": `${f.to?.x ?? 0}%`, "--ty": `${f.to?.y ?? 0}%` } as CSSProperties;
+        return (
+          <div key={f.key} className={`floater ${f.kind}${f.from === view.you ? " own" : ""}`} style={vars}>
+            {f.kind === "chips" && <i className="disc" />}{f.text}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function PokerTable({ view, deadline, lobby }: { view: View; deadline: number | null; lobby: ReactNode }) {
+  const spots = seatSpots(view);
+  const { hand } = view;
+  const best = new Set(hand?.result?.winners.flatMap((w) => hand.result!.hands[w.id]?.best ?? []));
+  const showdown = !!hand?.result?.showdown;
+  return (
+    <>
       {hand && (
         <div className="center">
           <div className="pot">Pot <b>{chips(hand.pot)}</b></div>
@@ -130,9 +157,11 @@ export function Stage({ view, deadline, floaters, armed, onPlace, lines, pen, on
               ) : <span key={i} className="card slot" />;
             })}
           </div>
+          {/* Always there, so the board doesn't move when the bar comes and goes. */}
+          <div className="waiting">{view.pause && <Progress key={`${view.handNo}-${hand.board.length}-${!!hand.result}`} {...view.pause} />}</div>
         </div>
       )}
-      {children && <div className="center lobby">{children}</div>}
+      {lobby && <div className="center lobby">{lobby}</div>}
 
       {[...spots].map(([id, spot], i) => {
         const p = view.people.find((x) => x.id === id)!;
@@ -144,18 +173,23 @@ export function Stage({ view, deadline, floaters, armed, onPlace, lines, pen, on
         );
       })}
       {view.people.filter((p) => p.bet > 0 && spots.has(p.id)).map((p) => (
-        <div key={p.id} className="bet" style={place(betSpot(spots.get(p.id)!))}><i className="disc" />{chips(p.bet)}</div>
+        <div key={p.id} className="bet" style={place(betSpot(spots.get(p.id)!, view.game))}><i className="disc" />{chips(p.bet)}</div>
       ))}
-      <Ink lines={lines} spots={spots} />
-      {floaters.filter((f) => f.kind !== "sticker").map((f) => {
-        const at = f.from && f.kind !== "chips" ? spots.get(f.from) ?? { x: 50, y: 92 } : f.at;
-        const vars = { ...place(at), "--tx": `${f.to?.x ?? 0}%`, "--ty": `${f.to?.y ?? 0}%` } as CSSProperties;
-        return (
-          <div key={f.key} className={`floater ${f.kind}${f.from === view.you ? " own" : ""}`} style={vars}>
-            {f.kind === "chips" && <i className="disc" />}{f.text}
-          </div>
-        );
-      })}
+    </>
+  );
+}
+
+/** Name and chips. */
+export function Plate({ p, dealer, clock }: { p: MemberView; dealer?: boolean; clock: ReactNode }) {
+  return (
+    <div className="plate">
+      {clock}
+      <span className="who">
+        {dealer && <abbr className="dealer" title="Dealer">D</abbr>}
+        {p.bot && <span title="Bot" role="img" aria-label="Bot">🤖</span>}
+        <span className="name">{p.name}</span>
+      </span>
+      <span className="stack">{chips(p.chips)}</span>
     </div>
   );
 }
@@ -191,15 +225,10 @@ function Seat({ p, view, spot, order, best, deadline }: {
           />
         ))}
       </div>
-      <div className="plate">
-        {deadline !== null && <Clock key={view.seq} deadline={deadline} total={view.config.turnSeconds * 1000} mine={you} />}
-        <span className="who">
-          {view.dealer === p.id && <abbr className="dealer" title="Dealer">D</abbr>}
-          {p.bot && <span title="Bot" role="img" aria-label="Bot">🤖</span>}
-          <span className="name">{p.name}</span>
-        </span>
-        <span className="stack">{chips(p.chips)}</span>
-      </div>
+      <Plate
+        p={p} dealer={view.dealer === p.id}
+        clock={deadline !== null && <Clock key={view.seq} deadline={deadline} total={view.config.turnSeconds * 1000} mine={you} />}
+      />
       <div className="notes">
       {status && <span className={`status${won ? " good" : p.lastAction === "All in" ? " hot" : ""}`}>{status}</span>}
       {label && !p.folded && <span className="handname">{label}</span>}
@@ -208,7 +237,14 @@ function Seat({ p, view, spot, order, best, deadline }: {
   );
 }
 
-function Clock({ deadline, total, mine }: { deadline: number; total: number; mine: boolean }) {
+/** Fills up while the table pauses on revealed cards, so it never looks frozen. Give it a new key for every pause. */
+export function Progress({ left, total }: { left: number; total: number }) {
+  // Later messages during the same pause must not restart it.
+  const [style] = useState({ "--total": `${total}ms`, animationDelay: `${left - total}ms` } as CSSProperties);
+  return <span className="progress" style={style} aria-hidden="true" />;
+}
+
+export function Clock({ deadline, total, mine }: { deadline: number; total: number; mine: boolean }) {
   const [left, setLeft] = useState(() => deadline - Date.now());
   const beeped = useRef(6);
   useEffect(() => {

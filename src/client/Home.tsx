@@ -1,6 +1,13 @@
 import { useState } from "react";
+import { GAMES, type Game } from "../shared/protocol.ts";
+
+const ABOUT: Record<Game, string> = {
+  poker: "Casual Texas Hold'em.",
+  blackjack: "Everyone against the house.",
+};
 
 export function Home() {
+  const [game, setGame] = useState<Game>("poker");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [code, setCode] = useState("");
@@ -9,7 +16,7 @@ export function Home() {
     setBusy(true);
     setError("");
     try {
-      const res = await fetch("/api/tables", { method: "POST" });
+      const res = await fetch("/api/tables", { method: "POST", body: JSON.stringify({ game }) });
       if (!res.ok) throw new Error();
       location.href = `/t/${((await res.json()) as { code: string }).code}`;
     } catch {
@@ -23,8 +30,15 @@ export function Home() {
       <div className="fan" aria-hidden="true">
         <span>♠</span><span className="red">♥</span><span>♣</span><span className="red">♦</span>
       </div>
-      <h1>Poker with friends</h1>
-      <p>Casual Texas Hold'em with play chips. Open a table and send the link. Nobody needs an account.</p>
+      <h1>Cards with friends</h1>
+      <p>Pick a game, open a table and send the link. Play chips only, and nobody needs an account.</p>
+      <div className="games" role="group" aria-label="Game">
+        {(Object.keys(GAMES) as Game[]).map((g) => (
+          <button
+            key={g} aria-pressed={game === g} onClick={() => setGame(g)}
+          ><b>{GAMES[g]}</b><small>{ABOUT[g]}</small></button>
+        ))}
+      </div>
       <button className="primary big" onClick={create} disabled={busy}>{busy ? "Opening…" : "Open a table"}</button>
       <form
         onSubmit={(e) => {

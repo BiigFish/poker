@@ -4,6 +4,9 @@
  * expressed as `table.timer`; the host environment calls `tick` when it is due.
  */
 import { evaluate, type Card } from "./cards.ts";
+import { effectiveHost, find, freeSeat, newMember, RuleError, whole, type Ctx, type Member } from "./people.ts";
+
+export { effectiveHost, find, RuleError, type Ctx, type GameEvent } from "./people.ts";
 
 export const MAX_SEATS = 10;
 export const STREET_PAUSE = 800;
@@ -20,23 +23,7 @@ export interface Config {
 
 export const DEFAULT_CONFIG: Config = { smallBlind: 5, bigBlind: 10, startingChips: 1000, turnSeconds: 30 };
 
-export interface Person {
-  id: string;
-  /** Secret that proves a returning browser owns this seat. Never sent to anyone. */
-  token: string;
-  name: string;
-  /** Played by the server. See bots.ts. */
-  bot?: boolean;
-  /** null = spectating. Chips survive standing up, so sitting back down can't reset a stack. */
-  seat: number | null;
-  chips: number;
-  bought: number;
-  connected: boolean;
-  away: false | "manual" | "timeout";
-  timeouts: number;
-  /** Leaves the seat / the table once the current hand is over. */
-  standing: boolean;
-  removed: boolean;
+export interface Person extends Member {
   // Current hand
   cards: Card[];
   inHand: boolean;
@@ -70,6 +57,7 @@ export interface Hand {
 }
 
 export interface Table {
+  game: "poker";
   code: string;
   config: Config;
   hostId: string | null;
@@ -83,34 +71,20 @@ export interface Table {
   seq: number;
 }
 
-export type GameEvent =
-  | { k: "deal" | "board" | "collect" }
-  | { k: "fold" | "check" | "call" | "raise" | "allin" | "join" | "turn" | "show" | "muck"; id: string }
-  | { k: "win"; id: string; amount: number };
-
-export interface Ctx {
-  now: number;
-  shuffle: () => Card[];
-  events: GameEvent[];
-}
-
 export type Action = { kind: "fold" | "check" | "call" } | { kind: "raise"; to: number };
-
-export class RuleError extends Error {}
 
 // ---------------------------------------------------------------- people
 
 export function newTable(code: string): Table {
   return {
-    code, config: { ...DEFAULT_CONFIG }, hostId: null, people: [], running: false,
+    game: "poker", code, config: { ...DEFAULT_CONFIG }, hostId: null, people: [], running: false,
     handNo: 0, button: -1, hand: null, timer: null, seq: 0,
   };
 }
 
 export function addPerson(t: Table, id: string, token: string, name: string): Person {
   const p: Person = {
-    id, token, name, seat: null, chips: 0, bought: 0, connected: true, away: false, timeouts: 0,
-    standing: false, removed: false, cards: [], inHand: false, folded: false, allIn: false,
+    ...newMember(id, token, name), cards: [], inHand: false, folded: false, allIn: false,
     bet: 0, committed: 0, acted: false, lastAction: null, shown: false, mucked: false,
   };
   t.people.push(p);
@@ -118,22 +92,12 @@ export function addPerson(t: Table, id: string, token: string, name: string): Pe
   return p;
 }
 
-export const find = (t: Table, id: string | null) => t.people.find((p) => p.id === id);
-
-/** The creator, or whoever has been here longest while the creator is offline. */
-export function effectiveHost(t: Table): string | null {
-  if (find(t, t.hostId)?.connected) return t.hostId;
-  const here = t.people.filter((p) => p.connected && !p.removed && !p.bot);
-  return (here.find((p) => p.seat !== null) ?? here[0])?.id ?? t.hostId;
-}
-
 export function sit(t: Table, p: Person, ctx: Ctx): boolean {
   if (p.seat !== null) {
     p.standing = false;
     return true;
   }
-  const taken = new Set(t.people.map((x) => x.seat));
-  const seat = Array.from({ length: MAX_SEATS }, (_, i) => i).find((i) => !taken.has(i));
+  const seat = freeSeat(t.people, MAX_SEATS);
   if (seat === undefined) return false;
   p.seat = seat;
   p.away = false;
@@ -183,7 +147,6 @@ export function setRunning(t: Table, running: boolean, ctx: Ctx) {
 }
 
 export function configure(t: Table, c: Config) {
-  const whole = (n: number, lo: number, hi: number) => Number.isInteger(n) && n >= lo && n <= hi;
   if (!whole(c.smallBlind, 1, 1_000_000) || !whole(c.bigBlind, c.smallBlind, 1_000_000))
     throw new RuleError("The big blind must be at least the small blind.");
   if (!whole(c.startingChips, c.bigBlind * 2, 100_000_000)) throw new RuleError("Starting chips must cover at least two big blinds.");

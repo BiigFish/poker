@@ -1,6 +1,13 @@
+import * as B from "./blackjack.ts";
 import type { Card } from "./cards.ts";
 import type { Media } from "./media.ts";
-import { canShow, effectiveHost, legal, type Action, type Config, type GameEvent, type Legal, type Person, type Result, type Table } from "./engine.ts";
+import { canShow, FOLD_WIN_PAUSE, legal, RUNOUT_PAUSE, SHOWDOWN_PAUSE, STREET_PAUSE, type Action, type Config, type Legal, type Person, type Result, type Table } from "./engine.ts";
+import { effectiveHost, type GameEvent, type Member } from "./people.ts";
+
+/** Chosen when a table is opened; it stays that game. */
+export const GAMES = { poker: "Poker", blackjack: "Blackjack" } as const;
+export type Game = keyof typeof GAMES;
+export type AnyTable = Table | B.Table;
 
 export const REACTIONS = ["😂", "😮", "😭", "😡", "👏", "🔥", "🤡", "💀", "❤️", "🙏"];
 export const STICKERS = ["BLUFF", "NICE HAND", "SHIP IT", "TILT", "LUCKY", "OUCH", "🐟", "🦈", "💰", "👑", "🍀", "🚽"];
@@ -33,10 +40,10 @@ export interface ChatMessage {
 
 export type ClientMessage =
   | { t: "join"; token: string; name: string }
-  | { t: "act"; seq: number; action: Action }
+  | { t: "act"; seq: number; action: Action | B.Move }
   | { t: "sit" | "stand" | "start" | "pause" | "rebuy" | "show" | "muck" | "addBot" | "removeBots" }
   | { t: "away"; away: boolean }
-  | { t: "settings"; config: Config }
+  | { t: "settings"; config: Config | B.Config }
   | { t: "kick"; id: string }
   | { t: "chat"; text: string }
   | { t: "react"; emoji: string }
@@ -63,14 +70,15 @@ export type SocialEvent =
   | ({ t: "draw"; from: string } & InkChunk);
 
 export type ServerMessage =
-  | { t: "state"; view: View; events: GameEvent[] }
+  | { t: "state"; view: AnyView; events: GameEvent[] }
   | { t: "history"; messages: ChatMessage[] }
   | ({ t: "media" } & Media)
   | { t: "error"; message: string }
   | { t: "closed"; reason: "gone" | "removed" | "full" }
   | SocialEvent;
 
-export interface PersonView {
+/** What every game shows about a person. */
+export interface MemberView {
   id: string;
   name: string;
   bot: boolean;
@@ -81,6 +89,27 @@ export interface PersonView {
   connected: boolean;
   away: boolean;
   standing: boolean;
+  lastAction: string | null;
+}
+
+/** What every game shows about the table. */
+export interface TableView {
+  code: string;
+  you: string;
+  hostId: string | null;
+  running: boolean;
+  people: MemberView[];
+  handNo: number;
+  seq: number;
+  /** Milliseconds left to decide when this was sent. */
+  turnLeft: number | null;
+  /** Nobody has to do anything: the table is showing cards and will carry on by itself. In milliseconds. */
+  pause: { left: number; total: number } | null;
+}
+
+export type AnyView = View | BlackjackView;
+
+export interface PersonView extends MemberView {
   /** null entries are face-down cards. */
   cards: (Card | null)[];
   inHand: boolean;
@@ -89,17 +118,12 @@ export interface PersonView {
   mucked: boolean;
   allIn: boolean;
   bet: number;
-  lastAction: string | null;
 }
 
-export interface View {
-  code: string;
+export interface View extends TableView {
+  game: "poker";
   config: Config;
-  you: string;
-  hostId: string | null;
-  running: boolean;
   people: PersonView[];
-  handNo: number;
   dealer: string | null;
   hand: {
     board: Card[];
@@ -112,13 +136,68 @@ export interface View {
   legal: Legal | null;
   /** You may show or muck your hand now. */
   canShow: boolean;
-  seq: number;
-  /** Milliseconds left on the turn clock when this was sent. */
-  turnLeft: number | null;
+}
+
+export interface PlayerView extends MemberView {
+  bet: number;
+  hands: Pick<B.PlayHand, "cards" | "bet" | "outcome">[];
+  insurance: number;
+  won: number | null;
+}
+
+export interface BlackjackView extends TableView {
+  game: "blackjack";
+  config: B.Config;
+  people: PlayerView[];
+  round: {
+    phase: B.Round["phase"];
+    /** null is the dealer's face-down card. */
+    dealer: (Card | null)[];
+    turn: string | null;
+    hand: number;
+  } | null;
+  options: B.Options;
+  canRebuy: boolean;
 }
 
 /** What one person is allowed to know. Hidden cards, the deck and tokens never leave the server. */
-export function viewFor(t: Table, viewerId: string, now: number): View {
+export function viewFor(t: Table, viewerId: string, now: number): View;
+export function viewFor(t: B.Table, viewerId: string, now: number): BlackjackView;
+export function viewFor(t: AnyTable, viewerId: string, now: number): AnyView;
+export function viewFor(t: AnyTable, viewerId: string, now: number): AnyView {
+  return t.game === "blackjack" ? blackjackView(t, viewerId, now) : pokerView(t, viewerId, now);
+}
+
+const memberView = (p: Member, inPlay: number): Omit<MemberView, "lastAction"> => ({
+  id: p.id, name: p.name, bot: !!p.bot, seat: p.seat, chips: p.chips, net: p.chips + inPlay - p.bought,
+  connected: p.connected, away: !!p.away, standing: p.standing,
+});
+
+const pauseOf = (at: number, now: number, total: number) => ({ left: Math.min(total, Math.max(0, at - now)), total });
+
+/** In blackjack only the dealer's second card and the undealt cards are secret. */
+function blackjackView(t: B.Table, viewerId: string, now: number): BlackjackView {
+  const r = t.round;
+  const viewer = t.people.find((p) => p.id === viewerId);
+  const waiting = t.timer && ["bets", "insurance", "turn"].includes(t.timer.kind);
+  return {
+    game: "blackjack", code: t.code, config: t.config, you: viewerId, hostId: effectiveHost(t),
+    running: t.running, handNo: t.handNo, seq: t.seq,
+    people: t.people.filter((p) => !p.removed || p.hands.length).map((p) => ({
+      ...memberView(p, B.atStake(t, p)),
+      bet: p.bet, insurance: p.insurance ?? 0, won: p.won, lastAction: p.lastAction,
+      hands: p.hands.map(({ cards, bet, outcome }) => ({ cards, bet, outcome })),
+    })),
+    round: r && { phase: r.phase, dealer: r.dealer.map((c, i) => (i === 1 && !r.holeUp ? null : c)), turn: r.turn, hand: r.hand },
+    options: viewer ? B.options(t, viewer) : { bet: null, insure: null, moves: [] },
+    canRebuy: !!viewer && B.canRebuy(t, viewer),
+    turnLeft: waiting ? Math.max(0, t.timer!.at - now) : null,
+    pause: r && t.timer && !waiting
+      ? pauseOf(t.timer.at, now, r.phase === "deal" ? B.DEAL_PAUSE : r.phase === "dealer" ? B.DEALER_PAUSE : B.RESULT_PAUSE) : null,
+  };
+}
+
+function pokerView(t: Table, viewerId: string, now: number): View {
   const h = t.hand;
   const viewer = t.people.find((p) => p.id === viewerId);
   const visible = (p: Person) => p.id === viewerId || p.shown || (!!h?.reveal && !p.folded);
@@ -128,6 +207,7 @@ export function viewFor(t: Table, viewerId: string, now: number): View {
     hands: Object.fromEntries(Object.entries(h.result.hands).filter(([id]) => t.people.some((p) => p.id === id && visible(p)))),
   };
   return {
+    game: "poker",
     code: t.code,
     config: t.config,
     you: viewerId,
@@ -138,8 +218,7 @@ export function viewFor(t: Table, viewerId: string, now: number): View {
     dealer: h ? (t.people.find((p) => p.inHand && p.seat === t.button)?.id ?? null) : null,
     people: t.people.filter((p) => !p.removed || p.inHand).map((p) => {
       return {
-        id: p.id, name: p.name, bot: !!p.bot, seat: p.seat, chips: p.chips, net: p.chips + p.committed - p.bought,
-        connected: p.connected, away: !!p.away, standing: p.standing,
+        ...memberView(p, p.committed),
         cards: visible(p) ? p.cards : p.folded || p.mucked ? [] : p.cards.map(() => null),
         inHand: p.inHand, folded: p.folded, shown: p.shown, mucked: !!p.mucked, allIn: p.allIn, bet: p.bet, lastAction: p.lastAction,
       };
@@ -151,5 +230,7 @@ export function viewFor(t: Table, viewerId: string, now: number): View {
     legal: viewer ? legal(t, viewer) : null,
     canShow: !!viewer && canShow(t, viewer),
     turnLeft: t.timer?.kind === "turn" ? Math.max(0, t.timer.at - now) : null,
+    pause: h && t.timer && t.timer.kind !== "turn"
+      ? pauseOf(t.timer.at, now, h.result ? (h.result.showdown ? SHOWDOWN_PAUSE : FOLD_WIN_PAUSE) : h.reveal ? RUNOUT_PAUSE : STREET_PAUSE) : null,
   };
 }
