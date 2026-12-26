@@ -33,3 +33,7 @@ A table's state is saved only so that a server restart can't interrupt a hand. I
 - Once everyone is all-in, all remaining hands are turned up.
 - Miss your turn twice, or once while disconnected, and you sit out until you return.
 - Leaving your seat keeps your stack; you can rebuy only when you're out of chips.
+
+## Credits
+
+The spade icon is from [Twemoji](https://github.com/twitter/twemoji/blob/v14.0.2/assets/svg/2660.svg), copyright 2020 Twitter, Inc and other contributors, licensed under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/). The home-screen version has a background and margin added.
