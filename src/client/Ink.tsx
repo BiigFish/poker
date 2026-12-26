@@ -1,0 +1,63 @@
+import { useCallback, useRef, useState } from "react";
+import { INKS, type InkChunk } from "../shared/protocol.ts";
+import type { Spot } from "./Stage.tsx";
+
+const LASTS = 7000;
+const FADE = 800;
+/** A longer line carries on as a new one, so no line can grow forever. */
+export const MAX_LINE = 1200;
+
+export interface Line extends Omit<InkChunk, "stroke"> { key: string; fading: boolean }
+
+/** Lines on the table. Each fades a few seconds after its last point. */
+export function useInk() {
+  const [lines, setLines] = useState<Line[]>([]);
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const add = useCallback((from: string, { stroke, color, anchor, points }: InkChunk) => {
+    const key = `${from}:${stroke}`;
+    setLines((all) => {
+      const old = all.find((l) => l.key === key);
+      if (!old) return [...all, { key, color, anchor, points, fading: false }];
+      if (old.points.length >= MAX_LINE * 2) return all;
+      return all.map((l) => (l === old ? { ...l, points: [...l.points, ...points], fading: false } : l));
+    });
+    clearTimeout(timers.current.get(key));
+    timers.current.set(key, setTimeout(() => {
+      setLines((all) => all.map((l) => (l.key === key ? { ...l, fading: true } : l)));
+      timers.current.set(key, setTimeout(() => {
+        setLines((all) => all.filter((l) => l.key !== key));
+        timers.current.delete(key);
+      }, FADE));
+    }, LASTS));
+  }, []);
+  return { lines, add };
+}
+
+export function Ink({ lines, spots }: { lines: Line[]; spots: Map<string, Spot> }) {
+  return (
+    <svg className="ink" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      {lines.map((l) => {
+        const origin = l.anchor === null ? { x: 0, y: 0 } : spots.get(l.anchor);
+        if (!origin) return null;
+        const at = (i: number) => `${(origin.x + l.points[i]!).toFixed(2)} ${(origin.y + l.points[i + 1]!).toFixed(2)}`;
+        let d = `M${at(0)}L${at(0)}`; // The zero-length start makes a single tap a dot.
+        for (let i = 2; i < l.points.length; i += 2) d += `L${at(i)}`;
+        return <path key={l.key} className={l.fading ? "fading" : ""} d={d} stroke={l.color} />;
+      })}
+    </svg>
+  );
+}
+
+const NAMES = ["Red", "Blue", "Green", "Yellow"];
+
+export function Pens({ pen, setPen }: { pen: string | null; setPen: (color: string | null) => void }) {
+  if (!pen) return <button className="small" onClick={() => setPen(INKS[0]!)}>Draw</button>;
+  return (
+    <span className="pens" role="group" aria-label="Pen color">
+      {INKS.map((c, i) => (
+        <button key={c} className="swatch" aria-label={NAMES[i]} aria-pressed={pen === c} style={{ background: c }} onClick={() => setPen(c)} />
+      ))}
+      <button className="small" onClick={() => setPen(null)}>Stop drawing</button>
+    </span>
+  );
+}

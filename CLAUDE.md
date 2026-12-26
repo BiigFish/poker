@@ -1,0 +1,37 @@
+# Poker
+
+Read [README.md](README.md) first: it covers the code layout and house rules. This file holds only what the code doesn't make obvious.
+
+## Decisions already made
+
+- Casual No-Limit Hold'em with play money, for friends. More game types may come later.
+- Invite link and nickname only: no logins, no external database. Everything is hosted on Cloudflare.
+- Desktop first, but phones must stay usable.
+- Minimal monochrome look with red suits. New looks may come later, so colors stay in the variables at the top of `styles.css`.
+- Someone the host removes can rejoin with the link. This is intended.
+- Bots play at random on purpose and never look at any cards.
+
+## Must stay true
+
+- Hidden cards, the deck and seat tokens never leave the server. Everything a player receives about the game goes through `viewFor`. Results name cards too, so a mucked hand must be left out of them.
+- The server checks every action and every uploaded file. Never trust the client.
+- `src/shared/engine.ts` stays pure: no network, storage or clock. Waiting is always `table.timer`.
+- Stickers lie beneath cards, chips and names. Anything that can sit above a sticker needs a solid background, not transparency.
+- Drawings go on top but stay see-through, so text under them is readable.
+- Each player sees themselves at the bottom. Anything placed near a seat is stored relative to that seat (`Anchored`).
+- Bots only play while a person with chips is in the game. Otherwise an open tab could use up Cloudflare's free daily allowance.
+
+## Traps
+
+- `useEffect(() => something())` returns that value to React as cleanup. `scrollIntoView` returns a promise in newer browsers, which crashed the whole page. Use braces.
+- Cloudflare settings live in `cloudflare.config.ts` and are used by the `cf` tool. There is no Wrangler file.
+- Vite allows one dev server per project. Check whether one is already running before starting another.
+- Test table codes use only the letters in `CODE_LETTERS`.
+
+## Checking a change
+
+1. `npm test` and `npm run build` (the build also checks types).
+2. Try the actual feature in a browser, all the way through, including Cancel and closing panels. Repeat this after any late edit: passing tests and a clean build do not catch crashes in the page.
+3. For anything about cards, confirm that another player's messages don't contain them.
+
+Add a test beside the code for any change to rules, bots or upload checks.

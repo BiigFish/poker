@@ -1,0 +1,81 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ClientMessage, ServerMessage, View } from "../shared/protocol.ts";
+import { seatToken } from "./storage.ts";
+
+export type Status = "connecting" | "open" | "reconnecting" | "gone" | "removed" | "full";
+
+/** Keeps one live connection to the table, rejoining with the same seat after any drop. */
+export function useTable(code: string, name: string | null, onMessage: (m: ServerMessage) => void) {
+  const [status, setStatus] = useState<Status>("connecting");
+  const [view, setView] = useState<View | null>(null);
+  /** Local time at which the current turn runs out. */
+  const [deadline, setDeadline] = useState<number | null>(null);
+  const socket = useRef<WebSocket | null>(null);
+  const handler = useRef(onMessage);
+  handler.current = onMessage;
+
+  useEffect(() => {
+    if (!name) return;
+    let stopped = false;
+    let attempts = 0;
+    let retry: ReturnType<typeof setTimeout>;
+    let lastHeard = Date.now();
+
+    const connect = () => {
+      const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/tables/${code}/ws`);
+      socket.current = ws;
+      lastHeard = Date.now();
+      ws.onopen = () => ws.send(JSON.stringify({ t: "join", token: seatToken(), name } satisfies ClientMessage));
+      ws.onmessage = (e) => {
+        lastHeard = Date.now();
+        if (e.data === "pong") return;
+        const msg = JSON.parse(e.data) as ServerMessage;
+        if (msg.t === "closed") {
+          stopped = true;
+          setStatus(msg.reason);
+          return;
+        }
+        if (msg.t === "state") {
+          attempts = 0;
+          setStatus("open");
+          setView(msg.view);
+          setDeadline(msg.view.turnLeft === null ? null : Date.now() + msg.view.turnLeft);
+        }
+        handler.current(msg);
+      };
+      ws.onclose = () => {
+        if (stopped || socket.current !== ws) return;
+        setStatus("reconnecting");
+        clearTimeout(retry);
+        retry = setTimeout(connect, Math.min(8000, 400 * 2 ** attempts++));
+      };
+    };
+
+    connect();
+    // Phones and laptops can sleep without ever reporting a closed socket.
+    const heartbeat = setInterval(() => {
+      const ws = socket.current;
+      if (ws?.readyState === WebSocket.OPEN) {
+        if (Date.now() - lastHeard > 25_000) {
+          ws.onclose?.(new CloseEvent("close"));
+          ws.onclose = null;
+          ws.close();
+        } else ws.send("ping");
+      }
+    }, 10_000);
+
+    return () => {
+      stopped = true;
+      clearTimeout(retry);
+      clearInterval(heartbeat);
+      socket.current?.close();
+      socket.current = null;
+    };
+  }, [code, name]);
+
+  const send = useCallback((msg: ClientMessage) => {
+    if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(msg));
+  }, []);
+
+  return { status, view, deadline, send };
+}
