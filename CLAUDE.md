@@ -4,18 +4,19 @@ Read [README.md](README.md) first: it covers the code layout and house rules. Th
 
 ## Decisions already made
 
-- Casual No-Limit Hold'em with play money, for friends. More game types may come later.
+- Casual No-Limit Hold'em and blackjack with play money, for friends. The game is picked on the home page and fixed for that table. More game types may come later.
 - Invite link and nickname only: no logins, no external database. Everything is hosted on Cloudflare.
 - Desktop first, but phones must stay usable.
 - Minimal monochrome look with red suits. New looks may come later, so colors stay in the variables at the top of `styles.css`.
 - Someone the host removes can rejoin with the link. This is intended.
-- Bots play at random on purpose and never look at any cards.
+- Bots play at random on purpose and never look at any cards. Blackjack has no bots, on purpose.
+- The blackjack dealer is the house, with unlimited chips. The blackjack rules in the README were chosen by the owner.
 
 ## Must stay true
 
 - Hidden cards, the deck and seat tokens never leave the server. Everything a player receives about the game goes through `viewFor`. Results name cards too, so a mucked hand must be left out of them.
 - The server checks every action and every uploaded file. Never trust the client.
-- `src/shared/engine.ts` stays pure: no network, storage or clock. Waiting is always `table.timer`.
+- `src/shared/engine.ts` and `src/shared/blackjack.ts` stay pure: no network, storage or clock. Waiting is always `table.timer`.
 - Stickers lie beneath cards, chips and names. Anything that can sit above a sticker needs a solid background, not transparency.
 - Drawings go on top but stay see-through, so text under them is readable.
 - Each player sees themselves at the bottom. Anything placed near a seat is stored relative to that seat (`Anchored`).

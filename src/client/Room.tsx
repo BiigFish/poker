@@ -1,19 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { evaluate } from "../shared/cards.ts";
-import { MAX_SEATS, type GameEvent } from "../shared/engine.ts";
+import { MAX_SEATS } from "../shared/engine.ts";
 import { mediaId } from "../shared/media.ts";
-import { SOUNDS, textOf, type ChatMessage, type ServerMessage, type SoundId, type View } from "../shared/protocol.ts";
+import type { GameEvent } from "../shared/people.ts";
+import { GAMES, SOUNDS, textOf, type AnyView, type ChatMessage, type ServerMessage, type SoundId } from "../shared/protocol.ts";
 import { Actions } from "./Actions.tsx";
+import { BlackjackActions, BlackjackTable } from "./Blackjack.tsx";
 import { Pens, useInk } from "./Ink.tsx";
 import { useTable } from "./net.ts";
 import { Settings } from "./Settings.tsx";
 import { Social } from "./Social.tsx";
-import { isMuted, play, playBoard, playCustom, setMuted } from "./sound.ts";
-import { betSpot, chips, POT, seatSpots, Stage, type Floater } from "./Stage.tsx";
+import { isMuted, play, playBoard, playCustom, setMuted, type GameSound } from "./sound.ts";
+import { betSpot, chips, HOUSE, PokerTable, POT, seatSpots, Stage, type Floater } from "./Stage.tsx";
 import { load, save } from "./storage.ts";
 import { useMedia } from "./useMedia.ts";
 
 const LIFETIME = { sticker: 7000, react: 2200, bubble: 4500, chips: 650 };
+/** Blackjack borrows poker's sounds. Everything else is named after its own. */
+const BORROWED = { flip: "board", hit: "board", stand: "check", bet: "call", insure: "call", double: "raise", split: "raise", bust: "fold" } as const;
 let nextKey = 0;
 
 export function Room({ code }: { code: string }) {
@@ -60,8 +64,9 @@ function Game({ code, name }: { code: string; name: string }) {
   const [panel, setPanel] = useState(() => matchMedia("(min-width: 861px)").matches);
   const [unread, setUnread] = useState(false);
   const [settings, setSettings] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const [muted, setMutedState] = useState(isMuted);
-  const previous = useRef<View | null>(null);
+  const previous = useRef<AnyView | null>(null);
 
   const float = useCallback((f: Omit<Floater, "key">) => {
     const key = nextKey++;
@@ -70,25 +75,30 @@ function Game({ code, name }: { code: string; name: string }) {
     setTimeout(() => setFloaters((all) => all.filter((x) => x.key !== key)), LIFETIME[f.kind]);
   }, []);
 
-  const onGame = (view: View, events: GameEvent[]) => {
+  const onGame = (view: AnyView, events: GameEvent[]) => {
     const before = previous.current;
     previous.current = view;
     const spots = seatSpots(view);
+    const middle = view.game === "poker" ? POT : HOUSE;
     for (const e of events) {
       if (e.k === "collect" && before) {
-        for (const p of before.people) {
+        // In blackjack only lost bets go to the dealer.
+        const paying = view.game === "blackjack" ? view.people.filter((p) => (p.won ?? 0) < 0) : before.game === "poker" ? before.people.filter((p) => p.bet > 0) : [];
+        for (const p of paying) {
           const s = seatSpots(before).get(p.id);
-          if (p.bet > 0 && s) float({ kind: "chips", at: betSpot(s), to: POT, text: "" });
+          if (s) float({ kind: "chips", at: betSpot(s, view.game), to: middle, text: "" });
         }
         play("collect");
       } else if (e.k === "win") {
         const s = spots.get(e.id);
-        if (s) float({ kind: "chips", at: POT, to: s, text: chips(e.amount) });
+        if (s) float({ kind: "chips", at: middle, to: s, text: chips(e.amount) });
         if (e.id === view.you) play("win");
       } else if (e.k === "turn") {
         if (e.id === view.you) play("turn");
-      } else if (e.k === "board") play(view.hand?.board.length === 3 ? "flop" : "board");
-      else if (e.k !== "collect") play(e.k);
+      } else if (e.k === "bets") {
+        if (view.game === "blackjack" && view.options.bet) play("turn");
+      } else if (e.k === "board") play(view.game === "poker" && view.hand?.board.length === 3 ? "flop" : "board");
+      else if (e.k !== "collect") play(e.k in BORROWED ? BORROWED[e.k as keyof typeof BORROWED] : (e.k as GameSound));
     }
   };
 
@@ -138,10 +148,20 @@ function Game({ code, name }: { code: string; name: string }) {
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   }, []);
-  const myTurn = !!view?.legal;
+  const mine = view?.people.find((p) => p.id === view.you);
+  const deciding = view?.game === "blackjack" ? view.options.moves.length > 0 || view.options.insure !== null || !!view.options.bet : !!view?.legal;
+  const myTurn = deciding && !(view?.game === "blackjack" && view.options.bet && mine && "bet" in mine && mine.bet > 0);
+  // Give the server a moment to free the seat, but never get stuck here if it can't be reached.
+  const left = leaving && (!mine || mine.seat === null || mine.standing);
   useEffect(() => {
-    document.title = myTurn ? "● Your turn" : `Poker ${code}`;
-  }, [myTurn, code]);
+    if (!leaving) return;
+    const id = setTimeout(() => location.assign("/"), left ? 0 : 1000);
+    return () => clearTimeout(id);
+  }, [leaving, left]);
+  const title = view ? `${GAMES[view.game]} ${code}` : `Table ${code}`;
+  useEffect(() => {
+    document.title = myTurn ? "● Your turn" : title;
+  }, [myTurn, title]);
 
   if (status === "gone" || status === "removed" || status === "full") {
     const [title, body] = CLOSED[status];
@@ -149,10 +169,16 @@ function Game({ code, name }: { code: string; name: string }) {
   }
   if (!view) return <main className="home"><p role="status">{status === "reconnecting" ? "Can't reach the table. Trying again…" : "Joining table…"}</p></main>;
 
+  const poker = view.game === "poker" ? view : null;
+  const blackjack = view.game === "blackjack" ? view : null;
   const me = view.people.find((p) => p.id === view.you)!;
   const isHost = view.hostId === view.you;
-  const ready = view.people.filter((p) => p.seat !== null && p.chips > 0 && !p.away).length;
-  const playing = view.people.some((p) => !p.bot && p.connected && p.seat !== null && p.chips > 0 && !p.away);
+  const least = blackjack ? blackjack.config.minBet : 1;
+  const able = view.people.filter((p) => p.seat !== null && p.chips >= least && !p.away);
+  const ready = able.length;
+  const enough = blackjack ? 1 : 2;
+  const playing = able.some((p) => !p.bot && p.connected);
+  const hostName = view.people.find((p) => p.id === view.hostId)?.name ?? "the host";
   /** Custom items reach the table the first time you use them there. */
   const withMedia = async (ref: string, then: () => void) => {
     const item = media.own.find((x) => x.id === mediaId(ref));
@@ -173,14 +199,50 @@ function Game({ code, name }: { code: string; name: string }) {
       setToast(`Share this link: ${location.href}`);
     }
   };
-  const strength = me.cards[0] && !me.folded && view.hand && view.hand.board.length >= 3 && !view.hand.result
-    ? evaluate([...(me.cards as string[]), ...view.hand.board]).label : null;
+  const hole = poker?.people.find((p) => p.id === poker.you);
+  const strength = hole?.cards[0] && !hole.folded && poker?.hand && poker.hand.board.length >= 3 && !poker.hand.result
+    ? evaluate([...(hole.cards as string[]), ...poker.hand.board]).label : null;
+  const broke = blackjack ? blackjack.canRebuy : me.chips === 0 && (!hole?.inHand || !!poker?.hand?.result);
+  const canShow = !!poker?.canShow;
+  const canAct = blackjack ? deciding : !!poker?.legal;
+
+  /** Your chips stay with the table, so coming back with the link picks up where you left off. */
+  const goHome = () => {
+    const warning = hole?.inHand && !hole.folded && !hole.allIn && !poker?.hand?.result ? "Leave the table? This folds your hand."
+      : blackjack?.round && blackjack.round.phase !== "done" && blackjack.people.some((p) => p.id === view.you && p.hands.length)
+        ? "Leave the table? Your hand stands, and your bet stays in until the round ends." : null;
+    if (warning && !confirm(warning)) return;
+    if (me.seat !== null) send({ t: "stand" });
+    setLeaving(true);
+  };
+
+  const lobby = view.running ? (
+    <p>
+      {ready < enough ? (blackjack ? "Waiting for a player with chips." : "Waiting for another player with chips.")
+        : !playing ? (blackjack ? "Waiting for someone to come back." : "The bots will wait until someone is back in the game.")
+        : blackjack ? "Next round coming up…" : "Dealing…"}
+    </p>
+  ) : (
+    <>
+      <p>
+        {ready < enough ? blackjack ? "Nobody at the table can play yet." : isHost ? "Invite a friend or add a bot to play." : "Invite at least one friend to play."
+          : isHost ? ready === 1 ? "1 player is ready." : `${ready} players are ready.`
+          : `Waiting for ${hostName} to deal.`}
+      </p>
+      <div className="row">
+        <button onClick={copy}>Copy invite link</button>
+        {isHost && poker && <button disabled={view.people.filter((p) => p.seat !== null).length >= MAX_SEATS} onClick={() => send({ t: "addBot" })}>Add bot</button>}
+        {isHost && <button className="primary" disabled={ready < enough} onClick={() => send({ t: "start" })}>{view.handNo ? "Resume" : "Start game"}</button>}
+      </div>
+    </>
+  );
 
   return (
     <div className={`room${panel ? " with-panel" : ""}`}>
       <header>
+        <button onClick={goHome} disabled={leaving} aria-label="Home" title="Leave the table"><span className="wide">Home</span><span className="narrow">←</span></button>
         <button onClick={copy} title="Copy invite link"><span className="wide">{code} Copy invite link</span><span className="narrow">Invite</span></button>
-        <span className="blinds">{chips(view.config.smallBlind)}/{chips(view.config.bigBlind)}</span>
+        <span className="blinds">{poker ? `${chips(poker.config.smallBlind)}/${chips(poker.config.bigBlind)}` : blackjack && `Bets ${chips(blackjack.config.minBet)}–${chips(blackjack.config.maxBet)}`}</span>
         <span className="spacer" />
         {isHost && view.running && <button onClick={() => send({ t: "pause" })}>Pause</button>}
         {isHost && <button onClick={() => setSettings(true)}>Settings</button>}
@@ -202,7 +264,7 @@ function Game({ code, name }: { code: string; name: string }) {
 
       <main className="play">
         <Stage
-          view={view} deadline={deadline} floaters={onTable} armed={armed}
+          view={view} floaters={onTable} armed={armed}
           lines={ink.lines} pen={pen}
           onInk={(chunk) => {
             ink.add(view.you, chunk);
@@ -214,28 +276,21 @@ function Game({ code, name }: { code: string; name: string }) {
             setArmed(null);
           }}
         >
-          {!view.hand && (
-            view.running ? <p>{ready >= 2 ? (playing ? "Dealing…" : "The bots will wait until someone is back in the game.") : "Waiting for another player with chips."}</p> : (
-              <>
-                <p>
-                  {ready < 2 ? isHost ? "Invite a friend or add a bot to play." : "Invite at least one friend to play."
-                    : isHost ? `${ready} players are ready.`
-                    : `Waiting for ${view.people.find((p) => p.id === view.hostId)?.name ?? "the host"} to deal.`}
-                </p>
-                <div className="row">
-                  <button onClick={copy}>Copy invite link</button>
-                  {isHost && <button disabled={view.people.filter((p) => p.seat !== null).length >= MAX_SEATS} onClick={() => send({ t: "addBot" })}>Add bot</button>}
-                  {isHost && <button className="primary" disabled={ready < 2} onClick={() => send({ t: "start" })}>{view.handNo ? "Resume" : "Start game"}</button>}
-                </div>
-              </>
-            )
-          )}
+          {poker && <PokerTable view={poker} deadline={deadline} lobby={!poker.hand && lobby} />}
+          {blackjack && <BlackjackTable view={blackjack} deadline={deadline} lobby={!blackjack.round && lobby} />}
         </Stage>
 
         <footer>
-          {view.legal ? <Actions key={view.seq} view={view} act={(action) => send({ t: "act", seq: view.seq, action })} /> : (
+          {poker?.legal && <Actions key={view.seq} view={poker} act={(action) => send({ t: "act", seq: view.seq, action })} />}
+          {blackjack && canAct && (
+            <BlackjackActions
+              key={view.seq} view={blackjack} act={(action) => send({ t: "act", seq: view.seq, action })}
+              sitOut={() => send({ t: "away", away: true })}
+            />
+          )}
+          {!canAct && (
             <div className="standby">
-              {view.canShow && (
+              {canShow && (
                 <>
                   <button className="primary" onClick={() => send({ t: "show" })}>Show cards</button>
                   <button onClick={() => send({ t: "muck" })}>Muck</button>
@@ -244,12 +299,12 @@ function Game({ code, name }: { code: string; name: string }) {
               {me.seat === null ? (
                 <><span>You're watching.</span><button className="primary" onClick={() => send({ t: "sit" })}>Take a seat</button></>
               ) : me.standing ? (
-                <><span>You'll leave your seat after this hand.</span><button onClick={() => send({ t: "sit" })}>Stay</button></>
-              ) : me.chips === 0 && (!me.inHand || view.hand?.result) ? (
-                <><span>You're out of chips.</span><button className="primary" onClick={() => send({ t: "rebuy" })}>Rebuy {chips(view.config.startingChips)}</button></>
+                <><span>You'll leave your seat after this {blackjack ? "round" : "hand"}.</span><button onClick={() => send({ t: "sit" })}>Stay</button></>
+              ) : broke ? (
+                <><span>{me.chips ? "You can't cover the minimum bet." : "You're out of chips."}</span><button className="primary" onClick={() => send({ t: "rebuy" })}>Rebuy {chips(view.config.startingChips)}</button></>
               ) : me.away ? (
                 <><span>You're sitting out.</span><button className="primary" onClick={() => send({ t: "away", away: false })}>I'm back</button></>
-              ) : !view.canShow && (
+              ) : !canShow && (
                 <>
                   <button onClick={() => send({ t: "away", away: true })}>Sit out</button>
                   <button onClick={() => send({ t: "stand" })}>Leave seat</button>
@@ -278,7 +333,7 @@ function Game({ code, name }: { code: string; name: string }) {
         onClose={() => setPanel(false)} />}
       {settings && (
         <Settings
-          config={view.config} locked={!!view.hand && !view.hand.result}
+          config={view.config} locked={poker ? !!poker.hand && !poker.hand.result : !!blackjack?.round && blackjack.round.phase !== "done"}
           onSave={(config) => send({ t: "settings", config })} onClose={() => setSettings(false)}
         />
       )}

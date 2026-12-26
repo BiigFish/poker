@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ClientMessage, ServerMessage, View } from "../shared/protocol.ts";
+import type { ClientMessage, ServerMessage, AnyView } from "../shared/protocol.ts";
 import { seatToken } from "./storage.ts";
 
 export type Status = "connecting" | "open" | "reconnecting" | "gone" | "removed" | "full";
@@ -7,7 +7,7 @@ export type Status = "connecting" | "open" | "reconnecting" | "gone" | "removed"
 /** Keeps one live connection to the table, rejoining with the same seat after any drop. */
 export function useTable(code: string, name: string | null, onMessage: (m: ServerMessage) => void) {
   const [status, setStatus] = useState<Status>("connecting");
-  const [view, setView] = useState<View | null>(null);
+  const [view, setView] = useState<AnyView | null>(null);
   /** Local time at which the current turn runs out. */
   const [deadline, setDeadline] = useState<number | null>(null);
   const socket = useRef<WebSocket | null>(null);

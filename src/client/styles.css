@@ -52,6 +52,9 @@ input[type="range"] { accent-color: var(--ink); }
 .home input { flex: 1; min-height: 44px; font-size: 16px; }
 .home form button { min-height: 44px; }
 .big { min-height: 48px; width: 100%; font-weight: 700; }
+.games { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+.games button { display: grid; gap: 2px; padding: 12px; text-align: left; white-space: normal; align-content: start; }
+.games small { opacity: 0.7; }
 .fan { display: flex; }
 .fan span {
   width: 46px; height: 64px; display: grid; place-items: center; font-size: 24px;
@@ -128,6 +131,10 @@ header { grid-area: header; display: flex; align-items: center; gap: 8px; paddin
 .won .dealer { background: var(--surface); color: var(--ink); }
 .clock { position: absolute; left: 0; bottom: 0; width: 100%; height: 3px; background: var(--ink); transform-origin: left; transition: transform 0.2s linear; }
 .clock.low { background: var(--red); }
+.progress { position: absolute; left: 0; bottom: 0; width: 100%; height: 3px; background: var(--ink); transform-origin: left; animation: fill var(--total) linear both; }
+@keyframes fill { from { transform: scaleX(0); } }
+.waiting { position: relative; width: 120px; height: 3px; }
+.waiting:has(.progress), .prompt:has(.progress) { box-shadow: inset 0 -3px var(--line); }
 .notes { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); display: grid; justify-items: center; width: max-content; }
 .status, .handname { font-size: 12px; line-height: 1.35; color: var(--muted); white-space: nowrap; background: var(--bg); padding: 1px 6px; border-radius: 4px; margin-top: 2px; }
 .status.good { color: var(--good); font-weight: 700; font-size: 14px; }
@@ -153,6 +160,27 @@ header { grid-area: header; display: flex; align-items: center; gap: 8px; paddin
 .stamp { font-size: 24px; font-weight: 800; color: var(--red); border: 3px solid; border-radius: 6px; padding: 2px 10px; background: rgb(255 255 255 / 0.85); white-space: nowrap; }
 @keyframes slap { from { scale: 2.4; opacity: 0; } }
 @keyframes fade { to { opacity: 0; } }
+
+/* ---------- blackjack */
+.house { z-index: 3; position: absolute; left: 50%; top: 5%; transform: translateX(-50%); --cw: clamp(34px, min(5.4cqw, 9.5cqh), 62px); }
+.quip { position: absolute; top: calc(100% + 10px); left: 50%; transform: translateX(-50%); width: max-content; max-width: 220px; padding: 6px 12px; text-align: center; text-wrap: balance; background: var(--ink); color: var(--surface); border-radius: 10px; animation: pop 0.2s 0.3s backwards; z-index: 3; }
+.quip::before { content: ""; position: absolute; bottom: 100%; left: 50%; translate: -50% 0; border: 6px solid transparent; border-top: 0; border-bottom-color: var(--ink); }
+.hands { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); display: flex; align-items: flex-end; gap: 8px; margin-bottom: 4px; --cw: clamp(28px, min(4.2cqw, 7.4cqh), 46px); }
+.hands.from-left { left: 0; transform: none; }
+.hands.from-right { left: auto; right: 0; transform: none; }
+/* Your own cards are never covered by a neighbor's. */
+.seat.you:has(.hand) { z-index: 2; }
+.you .hands { --cw: clamp(40px, min(5.4cqw, 9.5cqh), 60px); }
+.hand { display: grid; justify-items: center; gap: 4px; }
+.spread { display: flex; }
+.spread .card { animation: deal 0.38s backwards cubic-bezier(0.2, 0.8, 0.3, 1); }
+.spread .card + .card { margin-left: calc(var(--cw) * -0.45); }
+.you .spread .card + .card { margin-left: calc(var(--cw) * -0.3); }
+.hand.long .spread .card + .card { margin-left: calc(var(--cw) * -0.6); }
+.total { font-size: 12px; line-height: 1.35; font-weight: 700; white-space: nowrap; background: var(--surface); border: 1px solid var(--line); padding: 0 7px; border-radius: 99px; }
+.playing .total { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.prompt { background: var(--surface); padding: 6px 12px 9px; border-radius: 4px; overflow: hidden; width: max-content; max-width: 60%; }
+.amount { width: 84px; text-align: right; font-weight: 700; }
 
 /* Multiplied like a highlighter: dark text stays readable through a line. */
 .ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; mix-blend-mode: multiply; }
@@ -255,12 +283,12 @@ dialog .row { justify-content: flex-end; }
   .social { position: fixed; inset: auto 0 0; height: min(64dvh, 480px); z-index: 10; border: 0; border-top: 1px solid var(--ink); box-shadow: 0 -8px 30px rgb(0 0 0 / 0.15); padding-bottom: env(safe-area-inset-bottom); }
   .social nav .close { display: block; flex: none; width: 40px; }
   /* 16px stops iOS zooming in on focus. */
-  .social input, #raise-to, dialog input { font-size: 16px; }
+  .social input, #raise-to, .amount, dialog input { font-size: 16px; }
   kbd { display: none; }
 }
 @media (max-width: 560px) {
-  header { gap: 5px; padding: 6px; }
-  header button { padding: 0 9px; font-size: 13px; }
+  header { gap: 4px; padding: 6px; }
+  header button { padding: 0 6px; font-size: 13px; }
   .stage { --half: 45px; }
   .wide, .blinds, .drawing .strength { display: none; }
   .narrow { display: inline; }
@@ -275,8 +303,13 @@ dialog .row { justify-content: flex-end; }
   .bet { font-size: 12px; gap: 4px; padding: 1px 6px; }
   .disc { width: 11px; height: 11px; }
   .presets button { padding: 0 7px; font-size: 13px; }
-  #raise-to { width: 72px; padding: 0 8px; }
+  .hands { gap: 4px; }
+  .quip { max-width: 170px; font-size: 13px; }
+  .total { font-size: 11px; padding: 0 5px; }
+  #raise-to, .amount { width: 72px; padding: 0 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition: none !important; }
+  /* Without its real length the bar would look stuck at the end. */
+  .progress { animation-duration: var(--total) !important; }
 }

@@ -285,3 +285,27 @@ it("random play conserves chips and always finishes", () => {
     }
   }
 });
+
+it("tells players how long a pause lasts, but not while someone has to act", () => {
+  const t = E.newTable("BCDFGH");
+  const ctx: E.Ctx = { now: 0, events: [], shuffle: shuffledDeck };
+  const [a, b] = ["a", "b"].map((id) => E.addPerson(t, id, id, id));
+  for (const p of [a!, b!]) E.sit(t, p, ctx);
+  E.setRunning(t, true, ctx);
+  const next = () => {
+    ctx.now = t.timer!.at;
+    E.tick(t, ctx);
+  };
+  next();
+  expect(viewFor(t, "a", ctx.now).pause).toBeNull();
+  const act = (a: E.Action) => E.act(t, E.find(t, t.hand!.turn)!, a, ctx);
+  act({ kind: "call" });
+  act({ kind: "check" });
+  expect(viewFor(t, "a", ctx.now).pause).toEqual({ left: E.STREET_PAUSE, total: E.STREET_PAUSE });
+  next();
+  act({ kind: "raise", to: 990 });
+  act({ kind: "call" });
+  expect(viewFor(t, "a", ctx.now + 600).pause).toEqual({ left: E.RUNOUT_PAUSE - 600, total: E.RUNOUT_PAUSE });
+  while (!t.hand!.result) next();
+  expect(viewFor(t, "a", ctx.now).pause).toEqual({ left: E.SHOWDOWN_PAUSE, total: E.SHOWDOWN_PAUSE });
+});

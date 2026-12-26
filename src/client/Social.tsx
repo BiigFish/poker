@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { MAX_SEATS } from "../shared/engine.ts";
-import { MAX_STICKER_TEXT, REACTIONS, SOUNDS, STICKERS, textOf, textRef, type ChatMessage, type ClientMessage, type SoundId, type View } from "../shared/protocol.ts";
+import { MAX_STICKER_TEXT, REACTIONS, SOUNDS, STICKERS, textOf, textRef, type ChatMessage, type ClientMessage, type Game, type SoundId, type TableView } from "../shared/protocol.ts";
 import { Custom } from "./Custom.tsx";
 import { isCustomMuted, setCustomMuted } from "./sound.ts";
 import { chips } from "./Stage.tsx";
@@ -10,7 +10,7 @@ import type { MediaStore } from "./useMedia.ts";
 const TABS = ["Chat", "Stickers", "Sounds", "Players"] as const;
 
 export function Social({ view, chat, send, armed, setArmed, media, onError, playSound, onClose }: {
-  view: View;
+  view: TableView & { game: Game };
   chat: ChatMessage[];
   send: (m: ClientMessage) => void;
   armed: string | null;
@@ -144,7 +144,7 @@ export function Social({ view, chat, send, armed, setArmed, media, onError, play
             </li>
           ))}
         </ul>
-        {host && (
+        {host && view.game === "poker" && (
           <div className="row bots">
             <button disabled={view.people.filter((p) => p.seat !== null).length >= MAX_SEATS} onClick={() => send({ t: "addBot" })}>+ Add bot</button>
             {view.people.some((p) => p.bot) && <button onClick={() => send({ t: "removeBots" })}>Remove all bots</button>}
