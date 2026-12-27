@@ -5,8 +5,23 @@ import { load, save } from "./storage.ts";
 
 let ac: AudioContext | null = null;
 let master: GainNode;
+/** Each player sets these two volumes for themselves: the game, and what people play from the Sounds tab. */
+export type Channel = "game" | "board";
+let channels: Record<Channel, GainNode>;
+/** Where the sound being started goes. */
+let out: GainNode;
 let noiseBuffer: AudioBuffer;
 let muted = load("poker.muted") === "1";
+
+const DEFAULT_VOLUME: Record<Channel, number> = { game: 50, board: 100 };
+function savedVolume(channel: Channel): number {
+  const saved = load(`poker.volume.${channel}`);
+  const n = saved === null ? NaN : Number(saved);
+  return n >= 0 && n <= 100 ? n : DEFAULT_VOLUME[channel];
+}
+const volumes: Record<Channel, number> = { game: savedVolume("game"), board: savedVolume("board") };
+/** Squared, because ears hear a straight line as almost no change until the very end. */
+const gainOf = (volume: number) => (volume / 100) ** 2;
 
 function audio(): AudioContext {
   if (!ac) {
@@ -15,6 +30,12 @@ function audio(): AudioContext {
     master.gain.value = muted ? 0 : 0.6;
     const limiter = ac.createDynamicsCompressor();
     master.connect(limiter).connect(ac.destination);
+    channels = { game: ac.createGain(), board: ac.createGain() };
+    for (const channel of ["game", "board"] as const) {
+      channels[channel].gain.value = gainOf(volumes[channel]);
+      channels[channel].connect(master);
+    }
+    out = channels.game;
     noiseBuffer = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
     const data = noiseBuffer.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -34,12 +55,21 @@ export function setMuted(next: boolean) {
   master.gain.value = next ? 0 : 0.6;
 }
 
+/** 0 to 100. */
+export const volumeOf = (channel: Channel) => volumes[channel];
+export function setVolume(channel: Channel, volume: number) {
+  volumes[channel] = volume;
+  save(`poker.volume.${channel}`, String(volume));
+  audio();
+  channels[channel].gain.value = gainOf(volume);
+}
+
 function envelope(at: number, length: number, volume: number, attack = 0.004): GainNode {
   const g = audio().createGain();
   g.gain.setValueAtTime(0.0001, at);
   g.gain.exponentialRampToValueAtTime(volume, at + attack);
   g.gain.exponentialRampToValueAtTime(0.0001, at + length);
-  g.connect(master);
+  g.connect(out);
   return g;
 }
 
@@ -134,7 +164,7 @@ function clip(from: string | string[], at = 0, vol = 0.6, speed = 1) {
   src.buffer = found.buffer;
   src.playbackRate.value = speed;
   level.gain.value = vol / found.loudest;
-  src.connect(level).connect(master);
+  src.connect(level).connect(out);
   src.start(c.currentTime + at, found.start);
 }
 
@@ -209,13 +239,14 @@ const BOARD: Record<SoundId, () => void> = {
 
 export type GameSound = keyof typeof GAME;
 
-function run(fn: () => void) {
+function run(channel: Channel, fn: () => void) {
   // Sounds queued while audio is locked would all fire at once on the first click.
   if (muted || audio().state !== "running") return;
+  out = channels[channel];
   fn();
 }
-export const play = (sound: GameSound) => run(GAME[sound]);
-export const playBoard = (sound: SoundId) => run(BOARD[sound]);
+export const play = (sound: GameSound) => run("game", GAME[sound]);
+export const playBoard = (sound: SoundId) => run("board", BOARD[sound]);
 
 // ---------------------------------------------------------------- players' own sounds
 
@@ -238,14 +269,14 @@ export async function clipOf(source: AudioBuffer, start: number, seconds: number
   return (await offline.startRendering()).getChannelData(0);
 }
 
-function playBuffer(buffer: AudioBuffer) {
+function playBuffer(buffer: AudioBuffer, to: GainNode) {
   const c = audio();
   const node = c.createBufferSource();
   const gain = c.createGain();
   // Leveled here rather than by the sender, so nobody can upload something painfully loud.
   gain.gain.value = leveling(buffer.getChannelData(0));
   node.buffer = buffer;
-  node.connect(gain).connect(master);
+  node.connect(gain).connect(to);
   node.start(0, 0, SOUND_SECONDS);
   return node;
 }
@@ -263,7 +294,8 @@ export function playPreview(samples: Float32Array, onEnd: () => void): boolean {
   if (muted || audio().state !== "running") return false;
   const buffer = audio().createBuffer(1, samples.length, SOUND_RATE);
   buffer.getChannelData(0).set(samples);
-  const node = playBuffer(buffer);
+  // Not the Sounds volume, or trimming a sound with that turned down would be silent.
+  const node = playBuffer(buffer, master);
   preview = node;
   node.onended = () => {
     // A stopped preview also ends, by which time a newer one may be playing.
@@ -285,7 +317,7 @@ export async function playCustom(url: string) {
   if (muted || customMuted || audio().state !== "running") return;
   try {
     const res = await fetch(url);
-    if (res.ok) playBuffer(await decode(await res.arrayBuffer()));
+    if (res.ok) playBuffer(await decode(await res.arrayBuffer()), channels.board);
   } catch {
     // A sound that fails to load is just silent.
   }
