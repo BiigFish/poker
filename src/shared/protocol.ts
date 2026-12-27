@@ -86,6 +86,8 @@ export interface MemberView {
   chips: number;
   /** Lifetime result at this table: chips held or in play, minus chips bought. */
   net: number;
+  /** Times they bought back in. */
+  rebuys: number;
   connected: boolean;
   away: boolean;
   standing: boolean;
@@ -169,7 +171,7 @@ export function viewFor(t: AnyTable, viewerId: string, now: number): AnyView {
 }
 
 const memberView = (p: Member, inPlay: number): Omit<MemberView, "lastAction"> => ({
-  id: p.id, name: p.name, bot: !!p.bot, seat: p.seat, chips: p.chips, net: p.chips + inPlay - p.bought,
+  id: p.id, name: p.name, bot: !!p.bot, seat: p.seat, chips: p.chips, net: p.chips + inPlay - p.bought, rebuys: p.rebuys ?? 0,
   connected: p.connected, away: !!p.away, standing: p.standing,
 });
 

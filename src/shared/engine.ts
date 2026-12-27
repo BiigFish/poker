@@ -128,9 +128,10 @@ export function remove(t: Table, p: Person, ctx: Ctx) {
 
 export function rebuy(t: Table, p: Person, ctx: Ctx) {
   if (p.seat === null) throw new RuleError("Take a seat first.");
-  if (p.chips > 0 || (p.inHand && !t.hand?.result)) throw new RuleError("You can rebuy once you're out of chips.");
+  if (p.chips > 0 || (p.inHand && !t.hand?.result)) throw new RuleError("You can buy back in once you're out of chips.");
   p.chips = t.config.startingChips;
   p.bought += t.config.startingChips;
+  p.rebuys = (p.rebuys ?? 0) + 1;
   scheduleNext(t, ctx);
 }
 

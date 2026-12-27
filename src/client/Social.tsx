@@ -3,7 +3,7 @@ import { MAX_SEATS } from "../shared/engine.ts";
 import { MAX_STICKER_TEXT, REACTIONS, SOUNDS, STICKERS, textOf, textRef, type ChatMessage, type ClientMessage, type Game, type SoundId, type TableView } from "../shared/protocol.ts";
 import { Custom } from "./Custom.tsx";
 import { isCustomMuted, setCustomMuted } from "./sound.ts";
-import { chips } from "./Stage.tsx";
+import { chips, Rebuys } from "./Stage.tsx";
 import { load, save } from "./storage.ts";
 import type { MediaStore } from "./useMedia.ts";
 
@@ -133,6 +133,7 @@ export function Social({ view, chat, send, armed, setArmed, media, onError, play
           {[...view.people].sort((a, b) => Number(a.seat === null) - Number(b.seat === null) || b.net - a.net).map((p) => (
             <li key={p.id} className={p.connected ? "" : "offline"}>
               <span className="name">{p.name}{p.id === view.you && " (you)"}</span>
+              <Rebuys count={p.rebuys} />
               <small>{[p.bot && "bot", p.id === view.hostId && "host", p.seat === null && "watching", !p.connected && "offline"].filter(Boolean).join(", ")}</small>
               <span className="net">{p.net > 0 ? "+" : p.net < 0 ? "−" : ""}{chips(Math.abs(p.net))}</span>
               {host && p.id !== view.you && (

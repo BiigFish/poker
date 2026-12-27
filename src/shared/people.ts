@@ -12,6 +12,8 @@ export interface Member {
   seat: number | null;
   chips: number;
   bought: number;
+  /** Times they bought back in. Missing on tables saved before this was counted. */
+  rebuys?: number;
   connected: boolean;
   away: false | "manual" | "timeout";
   timeouts: number;

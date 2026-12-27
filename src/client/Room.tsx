@@ -301,7 +301,7 @@ function Game({ code, name }: { code: string; name: string }) {
               ) : me.standing ? (
                 <><span>You'll leave your seat after this {blackjack ? "round" : "hand"}.</span><button onClick={() => send({ t: "sit" })}>Stay</button></>
               ) : broke ? (
-                <><span>{me.chips ? "You can't cover the minimum bet." : "You're out of chips."}</span><button className="primary" onClick={() => send({ t: "rebuy" })}>Rebuy {chips(view.config.startingChips)}</button></>
+                <><span>{me.chips ? "You can't cover the minimum bet." : "You're out of chips."}</span><button className="primary" onClick={() => send({ t: "rebuy" })}>Buy back in for {chips(view.config.startingChips)}</button></>
               ) : me.away ? (
                 <><span>You're sitting out.</span><button className="primary" onClick={() => send({ t: "away", away: false })}>I'm back</button></>
               ) : !canShow && (
