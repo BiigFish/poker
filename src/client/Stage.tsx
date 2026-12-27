@@ -25,12 +25,14 @@ export function seatSpots(view: TableView & { game: Game }): Map<string, Spot> {
   );
 }
 
+/** Straight to the side there is no room between the seat and the middle, so these bets hang below the name instead. */
+export const isSide = (s: Spot) => Math.abs(s.y - 50) < 8;
+
 /** Where a seat's bet lies: part of the way toward the middle. */
-export const betSpot = (s: Spot, game: Game): Spot => ({
+export const betSpot = (s: Spot, game: Game): Spot => isSide(s) ? { x: s.x, y: s.y + 8 } : ({
   x: s.x + (50 - s.x) * 0.36,
   // Blackjack hands are taller, so bets in front of the lower seats lie further in.
-  // Straight to the side there is no room between the seat and the board, so the bet lies below.
-  y: game === "poker" && Math.abs(s.y - 50) < 8 ? s.y + 10 : s.y + (50 - s.y) * (game === "blackjack" && s.y > 60 ? 0.72 : 0.44),
+  y: s.y + (50 - s.y) * (game === "blackjack" && s.y > 60 ? 0.72 : 0.44),
 });
 export const POT: Spot = { x: 50, y: 35 };
 /** The blackjack dealer, who sits where the pot would be in poker. */
@@ -180,11 +182,15 @@ export function PokerTable({ view, deadline, lobby }: { view: View; deadline: nu
           />
         );
       })}
-      {view.people.filter((p) => p.bet > 0 && spots.has(p.id)).map((p) => (
-        <div key={p.id} className="bet" style={place(betSpot(spots.get(p.id)!, view.game))}><i className="disc" />{chips(p.bet)}</div>
+      {view.people.filter((p) => p.bet > 0 && spots.has(p.id) && !isSide(spots.get(p.id)!)).map((p) => (
+        <Wager key={p.id} at={betSpot(spots.get(p.id)!, view.game)}>{chips(p.bet)}</Wager>
       ))}
     </>
   );
+}
+
+export function Wager({ at, children }: { at?: Spot; children: ReactNode }) {
+  return <div className="bet" style={at && place(at)}><i className="disc" />{children}</div>;
 }
 
 /** A minus and how many times this person has bought back in. */
@@ -247,6 +253,7 @@ function Seat({ p, view, spots, order, best, deadline }: {
         clock={deadline !== null && <Clock key={view.seq} deadline={deadline} total={view.config.turnSeconds * 1000} mine={you} />}
       />
       <div className="notes">
+      {p.bet > 0 && isSide(spot) && <Wager>{chips(p.bet)}</Wager>}
       {status && <span className={`status${won ? " good" : p.lastAction === "All in" ? " hot" : ""}`}>{status}</span>}
       {label && !p.folded && <span className="handname">{label}</span>}
       </div>

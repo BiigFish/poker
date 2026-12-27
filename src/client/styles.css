@@ -78,7 +78,7 @@ header { grid-area: header; display: flex; align-items: center; gap: 8px; paddin
 .unread::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--red); }
 .play { grid-area: play; display: flex; flex-direction: column; min-height: 0; }
 
-.stage { position: relative; flex: 1; min-height: 0; container-type: size; width: 100%; max-width: 1200px; margin: auto; --cw: clamp(34px, min(5.4cqw, 9.5cqh), 62px); --wide: max(132px, min(210px, 22cqw)); --half: calc(var(--wide) / 2 + 2px); }
+.stage { position: relative; flex: 1; min-height: 0; container-type: size; width: 100%; max-width: 1200px; margin: auto; --cw: clamp(34px, min(5.4cqw, 9.5cqh), 62px); --wide: max(132px, min(210px, 27cqw)); --half: calc(var(--wide) / 2 + 2px); }
 .stage.armed { cursor: crosshair; touch-action: none; user-select: none; }
 .stage.armed * { pointer-events: none; }
 .felt { position: absolute; inset: 15% 9%; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
@@ -106,6 +106,8 @@ header { grid-area: header; display: flex; align-items: center; gap: 8px; paddin
 
 /* As wide as the name needs, up to --wide. The plate alone sets the size; cards and notes hang off it, so nothing shifts as they come and go. */
 .seat { position: absolute; transform: translate(-50%, -50%); width: max-content; min-width: 132px; max-width: var(--wide); transition: left 0.4s, top 0.4s; z-index: 1; }
+/* Nothing beside these but their neighbors, so they may take the space in between. */
+.seat.mid { max-width: max(var(--wide), min(250px, var(--gap) * 2cqw - var(--wide) - 6px)); }
 .hole { position: absolute; bottom: 100%; left: 0; right: 0; display: flex; justify-content: center; height: calc(var(--cw) * 0.95); margin-bottom: -4px; --cw: clamp(28px, min(4.2cqw, 7.4cqh), 46px); }
 .hole .card { animation: deal 0.38s backwards cubic-bezier(0.2, 0.8, 0.3, 1); }
 .hole .card + .card { margin-left: calc(var(--cw) * -0.3); }
@@ -125,6 +127,8 @@ header { grid-area: header; display: flex; align-items: center; gap: 8px; paddin
 .won .plate { background: var(--ink); color: var(--surface); }
 .who { display: flex; gap: 5px; align-items: baseline; min-width: 0; }
 .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A name too long for the widest box runs onto another line. */
+.who .name { white-space: normal; overflow-wrap: anywhere; }
 .you .name { font-weight: 700; }
 /* Outlined, so the count is never read as part of the chips beside it. */
 .rebuys { flex: none; padding: 0 4px; border: 1px solid; border-radius: 4px; font-size: 11px; line-height: 1.2; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -145,6 +149,8 @@ header { grid-area: header; display: flex; align-items: center; gap: 8px; paddin
 
 .disc { display: inline-block; width: 13px; height: 13px; border-radius: 50%; border: 3px dashed var(--surface); background: var(--ink); outline: 1px solid var(--ink); flex: none; }
 .bet { position: absolute; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 6px; font-weight: 700; padding: 2px 8px; background: var(--bg); border-radius: 99px; animation: pop 0.2s backwards; z-index: 2; }
+/* Hanging below a seat at the side. */
+.notes .bet { position: static; transform: none; margin-top: 3px; }
 @keyframes pop { from { scale: 0.4; opacity: 0; } }
 
 .floater { position: absolute; transform: translate(-50%, -50%); pointer-events: none; z-index: 5; }
@@ -291,29 +297,30 @@ dialog .row { justify-content: flex-end; }
 @media (max-width: 560px) {
   header { gap: 4px; padding: 6px; }
   header button { padding: 0 6px; font-size: 13px; }
-  .stage { --wide: 98px; --half: 50px; }
+  .stage { --wide: clamp(84px, 100cqw - 292px, 98px); --half: calc(var(--wide) / 2 + 1px); }
   .wide, .blinds, .drawing .strength { display: none; }
   .narrow { display: inline; }
   .felt { inset: 13% 14%; }
   .seat { min-width: 84px; }
-  /* Nothing beside these but their neighbors, so they may take the space in between. */
-  .seat.mid { max-width: min(190px, var(--gap) * 2cqw - 104px); }
+  .seat.you { min-width: 120px; }
   .plate { flex-flow: column nowrap; align-items: center; gap: 0; padding: 3px 6px 5px; font-size: 12px; line-height: 1.3; }
   .you .plate { flex-flow: row wrap; justify-content: space-around; gap: 0 6px; font-size: 14px; }
-  /* Long names run onto another line instead of being cut off. */
   .who { display: block; max-width: 100%; text-align: center; }
-  .who .name { white-space: normal; overflow-wrap: anywhere; }
   .who > * + * { margin-left: 4px; }
   .dealer, .who .rebuys { display: inline-block; }
-  /* At a full table a taller box would cover the neighbors, so names there stay on one line. */
-  .crowded:not(.mid) .who { display: flex; }
-  .crowded:not(.mid) .name { white-space: nowrap; }
+  /* At a full table a taller box would cover the neighbors, so names there stay on one line, and the count joins the chips if it doesn't fit. */
+  .crowded:not(.mid) .plate { flex-flow: row wrap; justify-content: center; gap: 0 4px; }
+  .crowded:not(.mid) .who { display: contents; }
+  .crowded:not(.mid) .who > * { margin: 0; }
+  .crowded:not(.mid) .who .name { white-space: nowrap; max-width: 100%; }
+  .crowded:not(.mid) .dealer ~ .name { max-width: calc(100% - 20px); }
   .status, .handname { font-size: 11px; padding: 0 4px; margin-top: 1px; }
   .handname { max-width: 84px; }
   .bet { font-size: 12px; gap: 4px; padding: 1px 6px; }
   .disc { width: 11px; height: 11px; }
   .presets button { padding: 0 7px; font-size: 13px; }
   .hands { gap: 4px; }
+  .prompt { max-width: calc(100% - var(--half) * 4 - 4px); }
   .quip { max-width: 170px; font-size: 13px; }
   .total { font-size: 11px; padding: 0 5px; }
   #raise-to, .amount { width: 72px; padding: 0 8px; }

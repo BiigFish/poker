@@ -3,7 +3,7 @@ import { total, type Move, type Outcome } from "../shared/blackjack.ts";
 import type { BlackjackView, PlayerView } from "../shared/protocol.ts";
 import { PlayingCard } from "./PlayingCard.tsx";
 import { quipFor } from "./quips.ts";
-import { betSpot, chips, Clock, place, Plate, Progress, seatPlace, seatSpots, type Spot } from "./Stage.tsx";
+import { betSpot, chips, Clock, isSide, Plate, Progress, seatPlace, seatSpots, Wager, type Spot } from "./Stage.tsx";
 
 const OUTCOME: Record<Outcome, string> = { blackjack: "Win", win: "Win", push: "Push", lose: "Lose", bust: "Bust" };
 
@@ -59,16 +59,15 @@ export function BlackjackTable({ view, deadline, lobby }: { view: BlackjackView;
       ))}
       {phase !== "done" && view.people.map((p) => {
         const spot = spots.get(p.id);
-        const bets = p.hands.length ? p.hands.map((h) => h.bet) : [p.bet];
-        return spot && bets[0]! > 0 && (
-          <div key={p.id} className="bet" style={place(betSpot(spot, view.game))}>
-            <i className="disc" />{bets.map(chips).join(" + ")}
-          </div>
-        );
+        const bets = betsOf(p);
+        return spot && !isSide(spot) && bets && <Wager key={p.id} at={betSpot(spot, view.game)}>{bets}</Wager>;
       })}
     </>
   );
 }
+
+/** What someone has on the table, one amount for each hand. */
+const betsOf = (p: PlayerView) => (p.hands.length ? p.hands.map((h) => h.bet) : [p.bet]).filter((n) => n > 0).map(chips).join(" + ");
 
 function Seat({ p, view, spots, order, deadline }: { p: PlayerView; view: BlackjackView; spots: Map<string, Spot>; order: number; deadline: number | null }) {
   const you = p.id === view.you;
@@ -81,6 +80,7 @@ function Seat({ p, view, spots, order, deadline }: { p: PlayerView; view: Blackj
     : p.chips + p.bet < view.config.minBet && !p.hands.length ? (p.chips ? "Low on chips" : "Out of chips")
     : p.insurance > 0 && p.lastAction === "Insured" ? `Insured ${chips(p.insurance)}`
     : p.lastAction;
+  const bets = isSide(spot) && round?.phase !== "done" && betsOf(p);
   const from = { "--dx": `${50 - spot.x}cqw`, "--dy": `${20 - spot.y}cqh` } as CSSProperties;
   return (
     <div
@@ -114,6 +114,7 @@ function Seat({ p, view, spots, order, deadline }: { p: PlayerView; view: Blackj
       </div>
       <Plate p={p} clock={deadline !== null && <Clock key={view.seq} deadline={deadline} total={view.config.turnSeconds * 1000} mine={you} />} />
       <div className="notes">
+        {bets && <Wager>{bets}</Wager>}
         {status && <span className={`status${p.won !== null && p.won > 0 ? " good" : ""}`}>{status}</span>}
       </div>
     </div>
