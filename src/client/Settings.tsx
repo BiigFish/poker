@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type * as B from "../shared/blackjack.ts";
 import type { Config } from "../shared/engine.ts";
+import { isMuted, play, playBoard, setVolume, volumeOf, type Channel } from "./sound.ts";
 
 interface Form<C> {
   fields: [keyof C & string, string][];
@@ -32,42 +33,80 @@ const BLACKJACK: Form<B.Config> = {
   locked: "A round is in progress. Pause, then change these when it ends.",
 };
 
-export function Settings({ config, locked, onSave, onClose }: {
-  config: Config | B.Config; locked: boolean; onSave: (c: Config | B.Config) => void; onClose: () => void;
-}) {
-  const form = ("minBet" in config ? BLACKJACK : POKER) as unknown as Form<Record<string, number>>;
-  const now = config as unknown as Record<string, number>;
+/** `table` holds the table's own settings, which only the host gets. */
+export function Settings({ table, onClose }: { table: TableProps | null; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [draft, setDraft] = useState<Record<string, string>>(() => Object.fromEntries(form.fields.map(([k]) => [k, String(now[k])])));
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
+  const close = () => dialog.current?.close();
+
+  return (
+    <dialog ref={dialog} onClose={onClose}>
+      <section>
+        <h2>Volume</h2>
+        <Volume channel="game" label="Cards and game" sample={() => play("raise")} />
+        <Volume channel="board" label="Sounds" sample={() => playBoard("boing")} />
+        <p className="hint">{isMuted() ? "Sound is muted. Press Unmute to hear anything." : "Only changes what you hear. Saved as you go."}</p>
+      </section>
+      {table ? <Table {...table} close={close} /> : (
+        <div className="row"><button className="primary" onClick={close}>Done</button></div>
+      )}
+    </dialog>
+  );
+}
+
+function Volume({ channel, label, sample }: { channel: Channel; label: string; sample: () => void }) {
+  const [volume, setLocal] = useState(() => volumeOf(channel));
+  return (
+    <label>
+      {label}
+      <input
+        type="range" min={0} max={100} step={5} value={volume} aria-valuetext={`${volume}%`}
+        onChange={(e) => {
+          const next = Number(e.target.value);
+          setVolume(channel, next);
+          setLocal(next);
+        }}
+        onPointerUp={sample} onKeyUp={(e) => {
+          if (e.key.startsWith("Arrow")) sample();
+        }}
+      />
+      <span className="percent">{volume}%</span>
+    </label>
+  );
+}
+
+interface TableProps { config: Config | B.Config; locked: boolean; onSave: (c: Config | B.Config) => void }
+
+function Table({ config, locked, onSave, close }: TableProps & { close: () => void }) {
+  const form = ("minBet" in config ? BLACKJACK : POKER) as unknown as Form<Record<string, number>>;
+  const now = config as unknown as Record<string, number>;
+  const [draft, setDraft] = useState<Record<string, string>>(() => Object.fromEntries(form.fields.map(([k]) => [k, String(now[k])])));
 
   const n = Object.fromEntries(form.fields.map(([k]) => [k, Number(draft[k])]));
   const problem = locked ? form.locked : form.problem(n);
 
   return (
-    <dialog ref={dialog} onClose={onClose}>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          onSave(n as unknown as Config | B.Config);
-          dialog.current?.close();
-        }}
-      >
-        <h2>Table settings</h2>
-        {form.fields.map(([key, label]) => (
-          <label key={key}>
-            {label}
-            <input inputMode="numeric" value={draft[key]} maxLength={9} onChange={(e) => setDraft({ ...draft, [key]: e.target.value.replace(/\D/g, "") })} />
-          </label>
-        ))}
-        <p className="hint">{problem ?? "Starting chips apply to new players and rebuys."}</p>
-        <div className="row">
-          <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
-          <button className="primary" disabled={!!problem}>Save</button>
-        </div>
-      </form>
-    </dialog>
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave(n as unknown as Config | B.Config);
+        close();
+      }}
+    >
+      <h2>Table settings</h2>
+      {form.fields.map(([key, label]) => (
+        <label key={key}>
+          {label}
+          <input inputMode="numeric" value={draft[key]} maxLength={9} onChange={(e) => setDraft({ ...draft, [key]: e.target.value.replace(/\D/g, "") })} />
+        </label>
+      ))}
+      <p className="hint">{problem ?? "Starting chips apply to new players and rebuys."}</p>
+      <div className="row">
+        <button type="button" onClick={close}>Cancel</button>
+        <button className="primary" disabled={!!problem}>Save</button>
+      </div>
+    </form>
   );
 }
