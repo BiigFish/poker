@@ -1,4 +1,4 @@
-/** Every sound is synthesized with Web Audio, so there are no files to load or license. */
+/** Cards and chips are real recordings, in sounds/. Everything else is synthesized with Web Audio. */
 import { leveling, SOUND_RATE, SOUND_SECONDS } from "../shared/media.ts";
 import type { SoundId } from "../shared/protocol.ts";
 import { load, save } from "./storage.ts";
@@ -18,6 +18,7 @@ function audio(): AudioContext {
     noiseBuffer = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
     const data = noiseBuffer.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    void loadClips(ac);
   }
   return ac;
 }
@@ -79,38 +80,101 @@ function noise(at: number, len: number, vol: number, freq: number, type: BiquadF
   src.stop(start + len);
 }
 
-const card = (at = 0) => noise(at, 0.07, 0.35, 2600, "bandpass", 0.8);
-const chip = (at = 0, pitch = 1) => {
-  tone({ f: 3100 * pitch, at, len: 0.05, vol: 0.09, type: "triangle" });
-  tone({ f: 4700 * pitch, at: at + 0.012, len: 0.06, vol: 0.06 });
-};
 const drum = (at: number, f = 170) => {
   tone({ f, to: f * 0.5, at, len: 0.16, vol: 0.5 });
   noise(at, 0.08, 0.2, 1200);
 };
 
+// ---------------------------------------------------------------- recordings
+
+interface Clip { buffer: AudioBuffer; loudest: number; start: number }
+const clips = new Map<string, Clip>();
+
+// Fetched straight away, and decoded once the browser allows audio.
+const files = Object.entries(import.meta.glob<string>("./sounds/*.m4a", { eager: true, query: "?url&no-inline", import: "default" }))
+  .map(([path, url]) => ({
+    name: path.slice("./sounds/".length, -".m4a".length),
+    bytes: fetch(url).then((res) => (res.ok ? res.arrayBuffer() : null)).catch(() => null),
+  }));
+
+function loadClips(c: AudioContext) {
+  return Promise.all(files.map(async ({ name, bytes }) => {
+    try {
+      const data = await bytes;
+      if (!data) return;
+      const buffer = await c.decodeAudioData(data);
+      const samples = buffer.getChannelData(0);
+      const loudest = samples.reduce((max, x) => Math.max(max, Math.abs(x)), 0);
+      // Skip the silence before the sound, so it lands on time.
+      const first = samples.findIndex((x) => Math.abs(x) > loudest * 0.03);
+      clips.set(name, { buffer, loudest, start: Math.max(0, first / buffer.sampleRate - 0.004) });
+    } catch {
+      // A sound that fails to load is just silent.
+    }
+  }));
+}
+
+const between = (a: number, b: number) => a + Math.random() * (b - a);
+const takes = (name: string, count: number) => Array.from({ length: count }, (_, i) => `${name}-${i + 1}`);
+
+const LAY = takes("chip-lay", 3);
+const STACK = takes("chips-stack", 6);
+const LOOSE = [...STACK, ...takes("chips-collide", 4), ...LAY];
+const SLIDE = takes("card-slide", 8);
+const PLACE = takes("card-place", 4);
+const SHOVE = takes("card-shove", 4);
+
+/** Plays a recording with its loudest point at `vol`. Given several takes, it picks one at random. */
+function clip(from: string | string[], at = 0, vol = 0.6, speed = 1) {
+  const found = clips.get(typeof from === "string" ? from : from[Math.floor(Math.random() * from.length)]!);
+  if (!found) return;
+  const c = audio();
+  const src = c.createBufferSource();
+  const level = c.createGain();
+  src.buffer = found.buffer;
+  src.playbackRate.value = speed;
+  level.gain.value = vol / found.loudest;
+  src.connect(level).connect(master);
+  src.start(c.currentTime + at, found.start);
+}
+
+/** Cards varying slightly, as if dealt by hand. */
+const cards = (from: string[], times: number[], vol = 0.5) =>
+  times.forEach((at) => clip(from, at, vol * between(0.85, 1), between(0.96, 1.05)));
+
 const GAME = {
-  deal: () => [0, 0.09, 0.18, 0.27, 0.36, 0.45].forEach(card),
-  flop: () => [0, 0.12, 0.24].forEach(card),
-  board: () => card(),
-  fold: () => noise(0, 0.16, 0.16, 900, "lowpass"),
-  show: () => [0, 0.1].forEach(card),
-  muck: () => noise(0, 0.16, 0.16, 900, "lowpass"),
+  deal: () => cards(SLIDE, [0, 0.09, 0.18, 0.27, 0.36, 0.45], 0.45),
+  flop: () => cards(PLACE, [0, 0.14, 0.28]),
+  board: () => cards(PLACE, [0]),
+  fold: () => clip(SHOVE, 0, 0.45),
+  show: () => cards(PLACE, [0, 0.1]),
+  muck: () => clip(SHOVE, 0, 0.45),
   check: () => [0, 0.11].forEach((at) => tone({ f: 190, to: 90, at, len: 0.07, vol: 0.45 })),
-  call: () => [0, 0.06].forEach((at) => chip(at)),
-  raise: () => [0, 0.05, 0.1, 0.16].forEach((at, i) => chip(at, 1 + i * 0.06)),
-  allin: () => {
-    for (let i = 0; i < 12; i++) chip(i * 0.04, 0.9 + (i % 5) * 0.06);
-    tone({ f: 110, to: 220, len: 0.7, vol: 0.18, type: "sawtooth", attack: 0.2 });
+  call: () => clip(LAY),
+  raise: () => {
+    clip(STACK);
+    clip(STACK, 0.17, 0.55);
   },
-  collect: () => [0, 0.04, 0.09].forEach((at) => chip(at, 0.85)),
-  turn: () => [[660, 0], [880, 0.12]].forEach(([f, at]) => tone({ f: f!, at, len: 0.25, vol: 0.2 })),
-  hurry: () => tone({ f: 1000, len: 0.05, vol: 0.12, type: "square" }),
+  /** An avalanche of chips, then the last one drops and settles. */
+  allin: () => {
+    for (let i = 0; i < 26; i++) clip(LOOSE, (1.1 * (i + between(0, 0.8))) / 26, between(0.3, 0.7), between(0.94, 1.06));
+    clip("chips-handle-5", 0.1, 0.45);
+    clip("chips-handle-6", 0.6, 0.5);
+    clip("chip-lay-3", 1.43);
+    clip("chips-collide-2", 1.57, 0.35);
+    clip("chip-lay-1", 1.66, 0.2);
+  },
+  collect: () => clip("chips-handle-6", 0, 0.5),
+  turn: () => {
+    clip("chip-lay-2", 0, 0.5);
+    clip("chip-lay-2", 0.14, 0.5, 1.12);
+  },
+  hurry: () => clip("chip-lay-1", 0, 0.4, 1.2),
   win: () => {
     [523, 659, 784, 1047].forEach((f, i) => tone({ f, at: i * 0.09, len: 0.35, vol: 0.16, type: "triangle" }));
-    for (let i = 0; i < 6; i++) chip(0.25 + i * 0.05);
+    clip("chips-handle-5", 0.25, 0.45);
   },
-  join: () => [440, 587].forEach((f, i) => tone({ f, at: i * 0.08, len: 0.14, vol: 0.1 })),
+  join: () => clip("chip-lay-3", 0, 0.45),
 };
 
 const BOARD: Record<SoundId, () => void> = {
