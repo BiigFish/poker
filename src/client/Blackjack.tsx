@@ -3,7 +3,7 @@ import { total, type Move, type Outcome } from "../shared/blackjack.ts";
 import type { BlackjackView, PlayerView } from "../shared/protocol.ts";
 import { PlayingCard } from "./PlayingCard.tsx";
 import { quipFor } from "./quips.ts";
-import { betSpot, chips, Clock, place, Plate, Progress, seatSpots, type Spot } from "./Stage.tsx";
+import { betSpot, chips, Clock, place, Plate, Progress, seatPlace, seatSpots, type Spot } from "./Stage.tsx";
 
 const OUTCOME: Record<Outcome, string> = { blackjack: "Win", win: "Win", push: "Push", lose: "Lose", bust: "Bust" };
 
@@ -51,9 +51,9 @@ export function BlackjackTable({ view, deadline, lobby }: { view: BlackjackView;
       )}
       {lobby && <div className="center lobby">{lobby}</div>}
 
-      {[...spots].map(([id, spot], i) => (
+      {[...spots.keys()].map((id, i) => (
         <Seat
-          key={id} p={view.people.find((x) => x.id === id)!} view={view} spot={spot} order={i}
+          key={id} p={view.people.find((x) => x.id === id)!} view={view} spots={spots} order={i}
           deadline={round?.turn === id ? deadline : null}
         />
       ))}
@@ -70,8 +70,9 @@ export function BlackjackTable({ view, deadline, lobby }: { view: BlackjackView;
   );
 }
 
-function Seat({ p, view, spot, order, deadline }: { p: PlayerView; view: BlackjackView; spot: Spot; order: number; deadline: number | null }) {
+function Seat({ p, view, spots, order, deadline }: { p: PlayerView; view: BlackjackView; spots: Map<string, Spot>; order: number; deadline: number | null }) {
   const you = p.id === view.you;
+  const spot = spots.get(p.id)!;
   const { round } = view;
   const status = p.won !== null ? (p.won > 0 ? `+${chips(p.won)}` : p.won < 0 ? `−${chips(-p.won)}` : "Even")
     : !p.connected ? "Offline"
@@ -83,8 +84,8 @@ function Seat({ p, view, spot, order, deadline }: { p: PlayerView; view: Blackja
   const from = { "--dx": `${50 - spot.x}cqw`, "--dy": `${20 - spot.y}cqh` } as CSSProperties;
   return (
     <div
-      className={["seat", you && "you", deadline && "turn", p.won !== null && p.won > 0 && "won", !p.hands.length && !p.bet && "idle"].filter(Boolean).join(" ")}
-      style={{ ...place(spot), left: `clamp(var(--half), ${spot.x}%, 100% - var(--half))` }}
+      className={["seat", you && "you", deadline && "turn", p.won !== null && p.won > 0 && "won", !p.hands.length && !p.bet && "idle", you && "mid", spots.size > 6 && "crowded"].filter(Boolean).join(" ")}
+      style={seatPlace(p.id, spots)}
     >
       {/* Split hands grow toward the middle, so they can't run off the side of a phone. */}
       <div className={`hands${p.hands.length > 1 && !you ? (spot.x < 40 ? " from-left" : spot.x > 60 ? " from-right" : "") : ""}`} style={from}>

@@ -29,7 +29,8 @@ export function seatSpots(view: TableView & { game: Game }): Map<string, Spot> {
 export const betSpot = (s: Spot, game: Game): Spot => ({
   x: s.x + (50 - s.x) * 0.36,
   // Blackjack hands are taller, so bets in front of the lower seats lie further in.
-  y: s.y + (50 - s.y) * (game === "blackjack" && s.y > 60 ? 0.72 : 0.44),
+  // Straight to the side there is no room between the seat and the board, so the bet lies below.
+  y: game === "poker" && Math.abs(s.y - 50) < 8 ? s.y + 10 : s.y + (50 - s.y) * (game === "blackjack" && s.y > 60 ? 0.72 : 0.44),
 });
 export const POT: Spot = { x: 50, y: 35 };
 /** The blackjack dealer, who sits where the pot would be in poker. */
@@ -42,6 +43,13 @@ function seatNear(spots: Map<string, Spot>, at: Spot): string | null {
   return id && spot && reach(spot) <= 1 ? id : null;
 }
 const round = (n: number) => Math.round(n * 10) / 10;
+
+/** Keeps a seat on the table, and tells the styles how far away its neighbors are, in percent of the width. */
+export function seatPlace(id: string, spots: Map<string, Spot>): CSSProperties {
+  const { x, y } = spots.get(id)!;
+  const gap = Math.min(50, ...[...spots].filter(([other, s]) => other !== id && Math.abs(s.y - y) < 30).map(([, s]) => Math.abs(s.x - x)));
+  return { left: `clamp(var(--half), ${x}%, 100% - var(--half))`, top: `${y}%`, "--gap": gap } as CSSProperties;
+}
 
 export const place = (s: Spot) => ({ left: `${s.x}%`, top: `${s.y}%` });
 
@@ -163,11 +171,11 @@ export function PokerTable({ view, deadline, lobby }: { view: View; deadline: nu
       )}
       {lobby && <div className="center lobby">{lobby}</div>}
 
-      {[...spots].map(([id, spot], i) => {
+      {[...spots.keys()].map((id, i) => {
         const p = view.people.find((x) => x.id === id)!;
         return (
           <Seat
-            key={id} p={p} view={view} spot={spot} order={i} best={best}
+            key={id} p={p} view={view} spots={spots} order={i} best={best}
             deadline={hand?.turn === id ? deadline : null}
           />
         );
@@ -202,10 +210,11 @@ export function Plate({ p, dealer, clock }: { p: MemberView; dealer?: boolean; c
   );
 }
 
-function Seat({ p, view, spot, order, best, deadline }: {
-  p: PersonView; view: View; spot: Spot; order: number; best: Set<string>; deadline: number | null;
+function Seat({ p, view, spots, order, best, deadline }: {
+  p: PersonView; view: View; spots: Map<string, Spot>; order: number; best: Set<string>; deadline: number | null;
 }) {
   const you = p.id === view.you;
+  const spot = spots.get(p.id)!;
   const result = view.hand?.result;
   const won = result?.winners.find((w) => w.id === p.id);
   const label = result?.hands[p.id]?.label;
@@ -221,8 +230,8 @@ function Seat({ p, view, spot, order, best, deadline }: {
   const from = { "--dx": `${50 - spot.x}cqw`, "--dy": `${50 - spot.y}cqh` } as CSSProperties;
   return (
     <div
-      className={["seat", you && "you", p.folded && "folded", p.shown && "shown", p.mucked && "mucked", deadline && "turn", won && "won", !p.inHand && "idle", spot.y < 30 && "top"].filter(Boolean).join(" ")}
-      style={{ ...place(spot), left: `clamp(var(--half), ${spot.x}%, 100% - var(--half))` }}
+      className={["seat", you && "you", p.folded && "folded", p.shown && "shown", p.mucked && "mucked", deadline && "turn", won && "won", !p.inHand && "idle", spot.y < 30 && "top", Math.abs(spot.x - 50) < 1 && "mid", spots.size > 6 && "crowded"].filter(Boolean).join(" ")}
+      style={seatPlace(p.id, spots)}
     >
       <div className="hole" style={from}>
         {p.cards.map((c, i) => (
