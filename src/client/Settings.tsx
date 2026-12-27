@@ -62,7 +62,7 @@ export function Settings({ config, locked, onSave, onClose }: {
             <input inputMode="numeric" value={draft[key]} maxLength={9} onChange={(e) => setDraft({ ...draft, [key]: e.target.value.replace(/\D/g, "") })} />
           </label>
         ))}
-        <p className="hint">{problem ?? "Starting chips apply to new players and rebuys."}</p>
+        <p className="hint">{problem ?? "Starting chips apply to new players and buying back in."}</p>
         <div className="row">
           <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
           <button className="primary" disabled={!!problem}>Save</button>

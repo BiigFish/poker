@@ -170,9 +170,10 @@ export function canRebuy(t: Table, p: Player): boolean {
 
 export function rebuy(t: Table, p: Player, ctx: Ctx) {
   if (p.seat === null) throw new RuleError("Take a seat first.");
-  if (!canRebuy(t, p)) throw new RuleError("You can rebuy once you can't afford the minimum bet.");
+  if (!canRebuy(t, p)) throw new RuleError("You can buy back in once you can't afford the minimum bet.");
   p.chips += t.config.startingChips;
   p.bought += t.config.startingChips;
+  p.rebuys = (p.rebuys ?? 0) + 1;
   scheduleNext(t, ctx);
 }
 

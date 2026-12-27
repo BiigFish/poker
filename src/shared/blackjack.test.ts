@@ -103,6 +103,10 @@ describe("betting", () => {
     B.rebuy(t, people[0]!, ctx);
     expect(people[0]!.chips).toBe(1007);
     expect(people[0]!.bought).toBe(2000);
+    expect(viewFor(t, people[0]!.id, 0).people[0]!.rebuys).toBe(1);
+    people[0]!.chips = 0;
+    B.rebuy(t, people[0]!, ctx);
+    expect(viewFor(t, people[0]!.id, 0).people[0]!.rebuys).toBe(2);
   });
 });
 

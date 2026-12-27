@@ -186,6 +186,22 @@ describe("people coming and going", () => {
     E.rebuy(t, p[0]!, ctx);
     expect([p[0]!.chips, p[0]!.bought]).toEqual([1000, 2000]);
   });
+  it("shows everyone how many times a player bought back in, even after they leave their seat", () => {
+    const { t, p, ctx } = game([1000, 1000]);
+    t.hand = null;
+    p[0]!.inHand = false;
+    const seen = () => viewFor(t, "p1", 0).people.map((x) => x.rebuys);
+    expect(seen()).toEqual([0, 0]);
+    for (const times of [1, 2]) {
+      p[0]!.chips = 0;
+      E.rebuy(t, p[0]!, ctx);
+      expect(() => E.rebuy(t, p[0]!, ctx)).toThrow();
+      expect(seen()).toEqual([times, 0]);
+    }
+    E.stand(t, p[0]!, ctx);
+    E.sit(t, p[0]!, ctx);
+    expect(seen()).toEqual([2, 0]);
+  });
 });
 
 describe("show or muck", () => {

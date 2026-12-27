@@ -179,6 +179,13 @@ export function PokerTable({ view, deadline, lobby }: { view: View; deadline: nu
   );
 }
 
+/** A minus and how many times this person has bought back in. */
+export function Rebuys({ count }: { count: number }) {
+  if (!count) return null;
+  const label = `Bought back in ${count === 1 ? "once" : `${count} times`}`;
+  return <span className="rebuys" role="img" title={label} aria-label={label}>−{count}</span>;
+}
+
 /** Name and chips. */
 export function Plate({ p, dealer, clock }: { p: MemberView; dealer?: boolean; clock: ReactNode }) {
   return (
@@ -188,6 +195,7 @@ export function Plate({ p, dealer, clock }: { p: MemberView; dealer?: boolean; c
         {dealer && <abbr className="dealer" title="Dealer">D</abbr>}
         {p.bot && <span title="Bot" role="img" aria-label="Bot">🤖</span>}
         <span className="name">{p.name}</span>
+        <Rebuys count={p.rebuys} />
       </span>
       <span className="stack">{chips(p.chips)}</span>
     </div>

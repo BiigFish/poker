@@ -26,6 +26,8 @@ Players' own stickers and sounds are kept in their browser (`library.ts`, Indexe
 
 A table's state is saved only so that a server restart can't interrupt a hand. It is deleted 15 minutes after everyone leaves.
 
+In either game, **Buy back in** gives you the table's starting chips again. A minus and a count beside your name (−1, −2, …) show everyone how many times you've done it.
+
 ## Poker house rules
 
 - Late arrivals are dealt in on the next hand, without posting a blind.
@@ -34,7 +36,7 @@ A table's state is saved only so that a server restart can't interrupt a hand. I
 - Anyone who folds may show their cards straight away, even while others are still playing. Winning without a showdown is also a choice.
 - Once everyone is all-in, all remaining hands are turned up.
 - Miss your turn twice, or once while disconnected, and you sit out until you return.
-- Leaving your seat, or the table with **Home**, keeps your stack; you can rebuy only when you're out of chips.
+- Leaving your seat, or the table with **Home**, keeps your stack; you can buy back in only when you're out of chips.
 
 ## Blackjack house rules
 
@@ -44,7 +46,7 @@ A table's state is saved only so that a server restart can't interrupt a hand. I
 - Double on any first two cards, also after a split. Split once, and only two cards of the same rank. Split aces get one card each, and 21 after a split pays 1 to 1.
 - Insurance is up to half the bet and pays 2 to 1.
 - Running out of time stands. Leaving your seat mid-round takes effect when the round ends; leaving the table stands on your hand at once.
-- You can rebuy when you can't cover the minimum bet; the new chips are added to what you have left.
+- You can buy back in when you can't cover the minimum bet; the new chips are added to what you have left.
 
 ## Credits
 
