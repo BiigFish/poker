@@ -277,9 +277,13 @@ kbd { font: inherit; font-size: 11px; font-weight: 400; opacity: 0.55; margin-le
 
 dialog { border: 1px solid var(--ink); border-radius: 12px; padding: 20px; width: min(360px, calc(100vw - 32px)); color: inherit; background: var(--surface); }
 dialog::backdrop { background: rgb(0 0 0 / 0.35); }
-dialog form { display: grid; gap: 12px; }
+dialog form, dialog section { display: grid; gap: 12px; }
+dialog section + form { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+dialog section + .row { margin-top: 16px; }
 dialog label { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 dialog input { width: 120px; text-align: right; }
+dialog input[type="range"] { margin-left: auto; }
+.percent { width: 4ch; text-align: right; }
 dialog .row { justify-content: flex-end; }
 
 .toasts { position: fixed; left: 50%; top: 60px; transform: translateX(-50%); z-index: 20; width: max-content; max-width: calc(100vw - 24px); pointer-events: none; }

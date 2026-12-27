@@ -20,7 +20,7 @@ To try poker alone, open a table and press **Add bot**. Blackjack has no bots; o
 - `src/shared/cards.ts`: deck, shuffle, hand ranking.
 - `src/shared/protocol.ts`: messages, and `viewFor`, which decides what each player may see. Hidden cards never reach other browsers.
 - `src/worker/index.ts`: one Cloudflare Durable Object per table. It owns the deck and the clock, and checks every action.
-- `src/client/`: React UI. `Room.tsx` and `Stage.tsx` serve both games; `Blackjack.tsx` holds the blackjack table and controls, and `quips.ts` what the dealer says. Stickers lie beneath cards and chips; drawings (`Ink.tsx`) go over everything, are see-through, and fade. Colors are variables at the top of `styles.css`; sounds are synthesized in `sound.ts`.
+- `src/client/`: React UI. `Room.tsx` and `Stage.tsx` serve both games; `Blackjack.tsx` holds the blackjack table and controls, and `quips.ts` what the dealer says. Stickers lie beneath cards and chips; drawings (`Ink.tsx`) go over everything, are see-through, and fade. Colors are variables at the top of `styles.css`; `sound.ts` plays the recorded cards and chips in `sounds/` and synthesizes the rest.
 
 Players' own stickers and sounds are kept in their browser (`library.ts`, IndexedDB) and copied to a table the first time they're used there. `src/shared/media.ts` holds the limits and checks the real contents of every file.
 
@@ -49,5 +49,7 @@ In either game, **Buy back in** gives you the table's starting chips again. A mi
 - You can buy back in when you can't cover the minimum bet; the new chips are added to what you have left.
 
 ## Credits
+
+The card and chip recordings are from [Casino Audio](https://kenney.nl/assets/casino-audio) by Kenney (CC0), converted to M4A so that every browser can play them.
 
 The spade icon is from [Twemoji](https://github.com/twitter/twemoji/blob/v14.0.2/assets/svg/2660.svg), copyright 2020 Twitter, Inc and other contributors, licensed under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/). The home-screen version has a background and margin added.

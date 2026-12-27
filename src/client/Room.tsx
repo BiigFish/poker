@@ -245,7 +245,7 @@ function Game({ code, name }: { code: string; name: string }) {
         <span className="blinds">{poker ? `${chips(poker.config.smallBlind)}/${chips(poker.config.bigBlind)}` : blackjack && `Bets ${chips(blackjack.config.minBet)}–${chips(blackjack.config.maxBet)}`}</span>
         <span className="spacer" />
         {isHost && view.running && <button onClick={() => send({ t: "pause" })}>Pause</button>}
-        {isHost && <button onClick={() => setSettings(true)}>Settings</button>}
+        <button onClick={() => setSettings(true)}>Settings</button>
         <button
           aria-pressed={muted}
           onClick={() => {
@@ -333,8 +333,12 @@ function Game({ code, name }: { code: string; name: string }) {
         onClose={() => setPanel(false)} />}
       {settings && (
         <Settings
-          config={view.config} locked={poker ? !!poker.hand && !poker.hand.result : !!blackjack?.round && blackjack.round.phase !== "done"}
-          onSave={(config) => send({ t: "settings", config })} onClose={() => setSettings(false)}
+          table={isHost ? {
+            config: view.config,
+            locked: poker ? !!poker.hand && !poker.hand.result : !!blackjack?.round && blackjack.round.phase !== "done",
+            onSave: (config) => send({ t: "settings", config }),
+          } : null}
+          onClose={() => setSettings(false)}
         />
       )}
       <div className="toasts" role="status">
