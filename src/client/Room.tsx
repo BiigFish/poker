@@ -6,18 +6,17 @@ import type { GameEvent } from "../shared/people.ts";
 import { GAMES, SOUNDS, textOf, type AnyView, type ChatMessage, type ServerMessage, type SoundId } from "../shared/protocol.ts";
 import { Actions } from "./Actions.tsx";
 import { BlackjackActions, BlackjackTable } from "./Blackjack.tsx";
+import { cuesFor } from "./cues.ts";
 import { Pens, useInk } from "./Ink.tsx";
 import { useTable } from "./net.ts";
 import { Settings } from "./Settings.tsx";
 import { Social } from "./Social.tsx";
-import { isMuted, play, playBoard, playCustom, setMuted, type GameSound } from "./sound.ts";
+import { isMuted, play, playBoard, playCustom, setMuted } from "./sound.ts";
 import { betSpot, chips, HOUSE, PokerTable, POT, seatSpots, Stage, type Floater } from "./Stage.tsx";
 import { load, save } from "./storage.ts";
 import { useMedia } from "./useMedia.ts";
 
 const LIFETIME = { sticker: 7000, react: 2200, bubble: 4500, chips: 650 };
-/** Blackjack borrows poker's sounds. Everything else is named after its own. */
-const BORROWED = { flip: "board", hit: "board", stand: "check", bet: "call", insure: "call", double: "raise", split: "raise", bust: "fold" } as const;
 let nextKey = 0;
 
 export function Room({ code }: { code: string }) {
@@ -88,18 +87,12 @@ function Game({ code, name }: { code: string; name: string }) {
           const s = seatSpots(before).get(p.id);
           if (s) float({ kind: "chips", at: betSpot(s, view.game), to: middle, text: "" });
         }
-        play("collect");
       } else if (e.k === "win") {
         const s = spots.get(e.id);
         if (s) float({ kind: "chips", at: middle, to: s, text: chips(e.amount) });
-        if (e.id === view.you) play("win");
-      } else if (e.k === "turn") {
-        if (e.id === view.you) play("turn");
-      } else if (e.k === "bets") {
-        if (view.game === "blackjack" && view.options.bet) play("turn");
-      } else if (e.k === "board") play(view.game === "poker" && view.hand?.board.length === 3 ? "flop" : "board");
-      else if (e.k !== "collect") play(e.k in BORROWED ? BORROWED[e.k as keyof typeof BORROWED] : (e.k as GameSound));
+      }
     }
+    for (const [sound, after] of cuesFor(view, before, events)) play(sound, after);
   };
 
   const onMessage = (m: ServerMessage) => {
@@ -313,6 +306,7 @@ function Game({ code, name }: { code: string; name: string }) {
             </div>
           )}
           <div className={`extras${pen ? " drawing" : ""}`}>
+            {myTurn && <b className="your-turn">Your turn</b>}
             {strength && <span className="strength">{strength}</span>}
             <Pens
               pen={pen}

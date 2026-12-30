@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { MAX_INK, type Game, type InkChunk, type MemberView, type PersonView, type TableView, type View } from "../shared/protocol.ts";
+import { pokerHeadline, type Headline } from "./cues.ts";
 import { Ink, MAX_LINE, type Line } from "./Ink.tsx";
 import { PlayingCard } from "./PlayingCard.tsx";
 import { play } from "./sound.ts";
@@ -156,6 +157,7 @@ export function PokerTable({ view, deadline, lobby }: { view: View; deadline: nu
       {hand && (
         <div className="center">
           <div className="pot">Pot <b>{chips(hand.pot)}</b></div>
+          <Announce headline={pokerHeadline(view)} />
           <div className="board">
             {Array.from({ length: 5 }, (_, i) => {
               const c = hand.board[i];
@@ -186,6 +188,32 @@ export function PokerTable({ view, deadline, lobby }: { view: View; deadline: nu
         <Wager key={p.id} at={betSpot(spots.get(p.id)!, view.game)}>{chips(p.bet)}</Wager>
       ))}
     </>
+  );
+}
+
+/** Who won, in the middle of the table. */
+export function Announce({ headline }: { headline: Headline | null }) {
+  if (!headline) return null;
+  return (
+    <div className={`announce${headline.mine ? " mine" : ""}`} role="status">
+      <b>{headline.title}</b>
+      {headline.detail && <span>{headline.detail}</span>}
+    </div>
+  );
+}
+
+const PIECES = Array.from({ length: 16 }, (_, i) => {
+  const angle = (i / 16) * 2 * Math.PI;
+  const reach = 0.75 + ((i * 7) % 5) / 10;
+  return { suit: "♠♥♣♦"[i % 4]!, style: { "--bx": `${Math.cos(angle) * reach * 120}px`, "--by": `${Math.sin(angle) * reach * 80}px`, "--spin": `${(i % 2 ? 1 : -1) * (90 + i * 12)}deg` } as CSSProperties };
+});
+
+/** Suits thrown from behind a winner's plate. */
+export function Burst() {
+  return (
+    <div className="burst" aria-hidden="true">
+      {PIECES.map((p, i) => <i key={i} className={i % 2 ? "red" : ""} style={p.style}>{p.suit + "\uFE0E"}</i>)}
+    </div>
   );
 }
 
@@ -239,6 +267,7 @@ function Seat({ p, view, spots, order, best, deadline }: {
       className={["seat", you && "you", p.folded && "folded", p.shown && "shown", p.mucked && "mucked", deadline && "turn", won && "won", !p.inHand && "idle", spot.y < 30 && "top", Math.abs(spot.x - 50) < 1 && "mid", spots.size > 6 && "crowded"].filter(Boolean).join(" ")}
       style={seatPlace(p.id, spots)}
     >
+      {won && <Burst />}
       <div className="hole" style={from}>
         {p.cards.map((c, i) => (
           <PlayingCard

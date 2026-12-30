@@ -1,9 +1,10 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { total, type Move, type Outcome } from "../shared/blackjack.ts";
 import type { BlackjackView, PlayerView } from "../shared/protocol.ts";
+import { blackjackHeadline } from "./cues.ts";
 import { PlayingCard } from "./PlayingCard.tsx";
 import { quipFor } from "./quips.ts";
-import { betSpot, chips, Clock, isSide, Plate, Progress, seatPlace, seatSpots, Wager, type Spot } from "./Stage.tsx";
+import { Announce, betSpot, Burst, chips, Clock, isSide, Plate, Progress, seatPlace, seatSpots, Wager, type Spot } from "./Stage.tsx";
 
 const OUTCOME: Record<Outcome, string> = { blackjack: "Win", win: "Win", push: "Push", lose: "Lose", bust: "Bust" };
 
@@ -42,7 +43,7 @@ export function BlackjackTable({ view, deadline, lobby }: { view: BlackjackView;
               </>
             ) : (
               <>
-                <span className="hint">Blackjack pays 3 to 2</span>
+                {phase === "done" ? <Announce headline={blackjackHeadline(view)} /> : <span className="hint">Blackjack pays 3 to 2</span>}
                 {view.pause && <Progress key={`${view.handNo}-${phase}-${round.dealer.length}`} {...view.pause} />}
               </>
             )}
@@ -87,6 +88,7 @@ function Seat({ p, view, spots, order, deadline }: { p: PlayerView; view: Blackj
       className={["seat", you && "you", deadline && "turn", p.won !== null && p.won > 0 && "won", !p.hands.length && !p.bet && "idle", you && "mid", spots.size > 6 && "crowded"].filter(Boolean).join(" ")}
       style={seatPlace(p.id, spots)}
     >
+      {p.won !== null && p.won > 0 && <Burst />}
       {/* Split hands grow toward the middle, so they can't run off the side of a phone. */}
       <div className={`hands${p.hands.length > 1 && !you ? (spot.x < 40 ? " from-left" : spot.x > 60 ? " from-right" : "") : ""}`} style={from}>
         {p.hands.map((h, n) => {
@@ -94,7 +96,7 @@ function Seat({ p, view, spots, order, deadline }: { p: PlayerView; view: Blackj
           const natural = value === 21 && h.cards.length === 2 && p.hands.length === 1;
           const playing = round?.turn === p.id && round.hand === n;
           return (
-            <div key={n} className={`hand${playing && p.hands.length > 1 ? " playing" : ""}${h.cards.length > 3 ? " long" : ""}`}>
+            <div key={n} className={`hand${h.outcome === "win" || h.outcome === "blackjack" ? " winner" : ""}${playing && p.hands.length > 1 ? " playing" : ""}${h.cards.length > 3 ? " long" : ""}`}>
               {/* Not before the cards have landed. */}
               <span className="total" style={{ visibility: round?.phase === "deal" ? "hidden" : undefined }}>
                 {natural ? "Blackjack" : soft && value < 21 && !h.outcome ? `${value - 10}/${value}` : value}
@@ -103,7 +105,7 @@ function Seat({ p, view, spots, order, deadline }: { p: PlayerView; view: Blackj
               <div className="spread">
                 {h.cards.map((c, i) => (
                   <PlayingCard
-                    key={`${view.handNo}-${i}-${c}`} card={c}
+                    key={`${view.handNo}-${i}-${c}`} card={c} best={h.outcome === "win" || h.outcome === "blackjack"}
                     style={{ animationDelay: i < 2 ? `${i * 400 + order * 45}ms` : "0ms" }}
                   />
                 ))}
