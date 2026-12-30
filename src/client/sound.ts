@@ -199,6 +199,11 @@ const GAME = {
     clip("chip-lay-2", 0, 0.5);
     clip("chip-lay-2", 0.14, 0.5, 1.12);
   },
+  /** The ball runs around the rim, then rattles across the pockets as it slows down. */
+  spin: () => {
+    noise(0, 4.4, 0.05, 900, "bandpass", 3);
+    for (let at = 3.2, gap = 0.07; at < 5.4; at += gap, gap *= 1.17) tone({ f: 1500, to: 1100, at, len: 0.03, vol: 0.12, type: "triangle" });
+  },
   hurry: () => clip("chip-lay-1", 0, 0.4, 1.2),
   win: () => {
     [523, 659, 784, 1047].forEach((f, i) => tone({ f, at: i * 0.09, len: 0.35, vol: 0.16, type: "triangle" }));

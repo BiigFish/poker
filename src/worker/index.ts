@@ -1,12 +1,12 @@
 import { DurableObject, exports } from "cloudflare:workers";
-import * as B from "../shared/blackjack.ts";
 import { addBot, nextBot, playBot } from "../shared/bots.ts";
 import { randomInt, shuffledDeck } from "../shared/cards.ts";
-import * as E from "../shared/engine.ts";
+import { showOrMuck, type Person } from "../shared/engine.ts";
+import { rulesFor, rulesOf, type AnyCtx } from "../shared/games.ts";
 import {
   hashOf, inspect, MAX_IMAGE_BYTES, MAX_PER_PERSON, MAX_TABLE_BYTES, MEDIA_NAME, mediaId, type Media, type MediaKind,
 } from "../shared/media.ts";
-import { effectiveHost, find, RuleError, type Ctx, type GameEvent, type Member } from "../shared/people.ts";
+import { effectiveHost, find, RuleError, type GameEvent, type Member } from "../shared/people.ts";
 import {
   GAMES, INKS, MAX_INK, MAX_STICKER_TEXT, REACTIONS, SOUNDS, STICKERS, textOf, textRef, viewFor,
   type AnyTable, type ChatMessage, type ClientMessage, type Game, type ServerMessage, type SocialEvent,
@@ -63,20 +63,6 @@ async function gameFrom(request: Request): Promise<Game | null> {
   }
 }
 
-/** The parts of the rules that every game has, so the server needn't care which one it is. */
-interface Rules {
-  addPerson(t: AnyTable, id: string, token: string, name: string): Member;
-  sit(t: AnyTable, p: Member, ctx: Ctx): boolean;
-  stand(t: AnyTable, p: Member, ctx: Ctx): void;
-  remove(t: AnyTable, p: Member, ctx: Ctx): void;
-  rebuy(t: AnyTable, p: Member, ctx: Ctx): void;
-  setAway(t: AnyTable, p: Member, away: boolean, ctx: Ctx): void;
-  setRunning(t: AnyTable, running: boolean, ctx: Ctx): void;
-  configure(t: AnyTable, c: E.Config | B.Config, ctx: Ctx): void;
-  scheduleNext(t: AnyTable, ctx: Ctx): void;
-  tick(t: AnyTable, ctx: Ctx): boolean;
-}
-const rulesOf = (t: AnyTable): Rules => (t.game === "blackjack" ? B : E);
 const botDue = (t: AnyTable) => (t.game === "poker" ? nextBot(t) : null);
 
 interface Saved {
@@ -96,7 +82,7 @@ interface SavedMedia extends Media {
 const NO_MEDIA: SavedMedia = { on: true, items: [], blocked: [] };
 
 /**
- * One table, for either game. State is kept in memory and mirrored to this object's own
+ * One table, for any game. State is kept in memory and mirrored to this object's own
  * storage so a restart mid-hand is invisible; it is erased once everyone leaves.
  */
 export class PokerTable extends DurableObject {
@@ -118,7 +104,7 @@ export class PokerTable extends DurableObject {
 
   async create(code: string, game: Game): Promise<boolean> {
     if (this.saved) return false;
-    this.saved = { table: game === "blackjack" ? B.newTable(code) : E.newTable(code), chat: [], closeAt: Date.now() + EMPTY_TABLE_LIFETIME };
+    this.saved = { table: rulesFor(game).newTable(code), chat: [], closeAt: Date.now() + EMPTY_TABLE_LIFETIME };
     this.commit([]);
     return true;
   }
@@ -182,14 +168,14 @@ export class PokerTable extends DurableObject {
     if (this.saved.botAt && this.saved.botAt <= ctx.now) {
       this.saved.botAt = null;
       const bot = botDue(table);
-      if (bot && table.game === "poker") playBot(table, bot as E.Person, ctx);
+      if (bot && table.game === "poker") playBot(table, bot as Person, ctx);
     }
     this.commit(ctx.events);
   }
 
   // -------------------------------------------------------------- messages
 
-  private join(ws: WebSocket, msg: { token: string; name: string }, ctx: Ctx) {
+  private join(ws: WebSocket, msg: { token: string; name: string }, ctx: AnyCtx) {
     const { table, chat } = this.saved!;
     const rules = rulesOf(table);
     if (this.idOf(ws) || typeof msg.token !== "string" || msg.token.length < 16 || msg.token.length > 64) return;
@@ -294,7 +280,7 @@ export class PokerTable extends DurableObject {
     return id !== null && this.media.on && this.media.items.some((x) => x.id === id && x.kind === kind);
   }
 
-  private handleGame(me: Member, msg: ClientMessage, ctx: Ctx) {
+  private handleGame(me: Member, msg: ClientMessage, ctx: AnyCtx) {
     const { table } = this.saved!;
     const rules = rulesOf(table);
     const poker = () => {
@@ -305,16 +291,10 @@ export class PokerTable extends DurableObject {
       if (effectiveHost(table) !== me.id) throw new RuleError("Only the host can do that.");
     };
     switch (msg.t) {
-      case "act": {
+      case "act":
         // A click that crossed paths with a timeout or another tab is simply dropped.
-        if (msg.seq !== table.seq) return;
-        if (table.game === "blackjack") {
-          if (!["bet", "insure", "hit", "stand", "double", "split"].includes(msg.action?.kind)) return;
-          return B.act(table, me as B.Player, msg.action as B.Move, ctx);
-        }
-        if (!["fold", "check", "call", "raise"].includes(msg.action?.kind)) return;
-        return E.act(table, me as E.Person, msg.action as E.Action, ctx);
-      }
+        if (msg.seq !== table.seq || !rules.MOVES.includes(msg.action?.kind)) return;
+        return rules.act(table, me, msg.action, ctx);
       case "sit":
         if (!rules.sit(table, me, ctx)) throw new RuleError("Every seat is taken.");
         return;
@@ -326,7 +306,7 @@ export class PokerTable extends DurableObject {
         return rules.setAway(table, me, msg.away === true, ctx);
       case "show":
       case "muck":
-        return E.showOrMuck(poker(), me as E.Person, msg.t === "show", ctx);
+        return showOrMuck(poker(), me as Person, msg.t === "show", ctx);
       case "start":
         hostOnly();
         return rules.setRunning(table, true, ctx);
@@ -428,10 +408,10 @@ export class PokerTable extends DurableObject {
     const others = this.ctx.getWebSockets().filter((x) => x !== ws && x.readyState === WebSocket.OPEN && this.idOf(x));
     if (others.some((x) => this.idOf(x) === me.id)) return;
     const ctx = this.gameCtx();
-    me.connected = false;
-    if (table.game === "blackjack") B.dropped(table, me as B.Player, ctx);
+    const rules = rulesOf(table);
+    rules.dropped(table, me, ctx);
     // Spectators who never bought in have nothing to come back to.
-    if (me.seat === null && me.bought === 0) rulesOf(table).remove(table, me, ctx);
+    if (me.seat === null && me.bought === 0) rules.remove(table, me, ctx);
     if (others.length === 0) this.saved.closeAt = Date.now() + EMPTY_TABLE_LIFETIME;
     this.commit(ctx.events);
   }
@@ -455,8 +435,8 @@ export class PokerTable extends DurableObject {
     }
   }
 
-  private gameCtx(): Ctx {
-    return { now: Date.now(), shuffle: () => shuffledDeck(this.saved?.table.game === "blackjack" ? B.DECKS : 1), events: [] };
+  private gameCtx(): AnyCtx {
+    return { now: Date.now(), shuffle: shuffledDeck, random: randomInt, events: [] };
   }
 
   private idOf(ws: WebSocket): string | null {

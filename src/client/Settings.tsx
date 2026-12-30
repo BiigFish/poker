@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type * as B from "../shared/blackjack.ts";
 import type { Config } from "../shared/engine.ts";
+import type { HouseConfig } from "../shared/house.ts";
+import type { AnyConfig, Game } from "../shared/protocol.ts";
 import { isMuted, play, playBoard, setVolume, volumeOf, type Channel } from "./sound.ts";
 
 interface Form<C> {
@@ -20,18 +22,23 @@ const POKER: Form<Config> = {
   locked: "A hand is in progress. Pause, then change these when it ends.",
 };
 
-const BLACKJACK: Form<B.Config> = {
-  fields: [
-    ["minBet", "Minimum bet"], ["maxBet", "Maximum bet"], ["startingChips", "Starting chips"],
-    ["betSeconds", "Seconds to bet"], ["turnSeconds", "Seconds per turn"],
-  ],
+const HOUSE: Form<HouseConfig> = {
+  fields: [["minBet", "Minimum bet"], ["maxBet", "Maximum bet"], ["startingChips", "Starting chips"], ["betSeconds", "Seconds to bet"]],
   problem: (n) => n.minBet < 1 || n.maxBet < n.minBet ? "The maximum bet must be at least the minimum bet."
     : n.maxBet > 1_000_000 ? "The maximum bet can be up to 1,000,000."
     : n.startingChips < n.minBet ? "Starting chips must cover the minimum bet."
-    : badTimer(n.turnSeconds) || badTimer(n.betSeconds) ? "Use 5 to 300 seconds for each timer."
+    : badTimer(n.betSeconds) ? "Use 5 to 300 seconds for each timer."
     : null,
   locked: "A round is in progress. Pause, then change these when it ends.",
 };
+
+const BLACKJACK: Form<B.Config> = {
+  fields: [...HOUSE.fields, ["turnSeconds", "Seconds per turn"]],
+  problem: (n) => HOUSE.problem(n) ?? (badTimer(n.turnSeconds) ? "Use 5 to 300 seconds for each timer." : null),
+  locked: HOUSE.locked,
+};
+
+const FORMS = { poker: POKER, blackjack: BLACKJACK, roulette: HOUSE } satisfies Record<Game, unknown> as unknown as Record<Game, Form<Record<string, number>>>;
 
 /** `table` holds the table's own settings, which only the host gets. */
 export function Settings({ table, onClose }: { table: TableProps | null; onClose: () => void }) {
@@ -77,10 +84,10 @@ function Volume({ channel, label, sample }: { channel: Channel; label: string; s
   );
 }
 
-interface TableProps { config: Config | B.Config; locked: boolean; onSave: (c: Config | B.Config) => void }
+interface TableProps { game: Game; config: AnyConfig; locked: boolean; onSave: (c: AnyConfig) => void }
 
-function Table({ config, locked, onSave, close }: TableProps & { close: () => void }) {
-  const form = ("minBet" in config ? BLACKJACK : POKER) as unknown as Form<Record<string, number>>;
+function Table({ game, config, locked, onSave, close }: TableProps & { close: () => void }) {
+  const form = FORMS[game];
   const now = config as unknown as Record<string, number>;
   const [draft, setDraft] = useState<Record<string, string>>(() => Object.fromEntries(form.fields.map(([k]) => [k, String(now[k])])));
 
@@ -91,7 +98,7 @@ function Table({ config, locked, onSave, close }: TableProps & { close: () => vo
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        onSave(n as unknown as Config | B.Config);
+        onSave(n as unknown as AnyConfig);
         close();
       }}
     >

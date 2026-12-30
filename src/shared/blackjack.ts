@@ -1,23 +1,21 @@
 /**
  * Blackjack against the house. Like engine.ts: pure state + functions, and all
- * waiting is `table.timer`. Every round uses freshly shuffled decks.
+ * waiting is `table.timer`. Every round uses freshly shuffled decks. Betting and
+ * everything around the table is in house.ts.
  */
 import type { Card } from "./cards.ts";
-import { effectiveHost, find, freeSeat, newMember, RuleError, whole, type Ctx, type Member } from "./people.ts";
+import { houseGame, type HouseConfig, type HousePlayer, type HouseTable } from "./house.ts";
+import { enter, find, missed, newMember, RuleError, takeDue, validTimer, whole, type CardCtx as Ctx } from "./people.ts";
+
+export { RESULT_PAUSE } from "./house.ts";
 
 export const MAX_SEATS = 7;
 export const DECKS = 6;
-export const NEXT_PAUSE = 1500;
 export const DEAL_PAUSE = 1600;
 export const DEALER_PAUSE = 1000;
-export const RESULT_PAUSE = 6000;
 
-export interface Config {
-  minBet: number;
-  maxBet: number;
-  startingChips: number;
+export interface Config extends HouseConfig {
   turnSeconds: number;
-  betSeconds: number;
 }
 
 export const DEFAULT_CONFIG: Config = { minBet: 10, maxBet: 500, startingChips: 1000, turnSeconds: 30, betSeconds: 15 };
@@ -32,18 +30,14 @@ export interface PlayHand {
   outcome: Outcome | null;
 }
 
-export interface Player extends Member {
-  /** This round's bet while betting is open. Once dealt, bets belong to the hands. */
-  bet: number;
+/** `bet` is this round's while betting is open. Once dealt, bets belong to the hands, and `won` includes insurance. */
+export interface Player extends HousePlayer {
   /** Offered again as the starting amount next round. */
   lastBet: number;
   /** Empty unless dealt into this round. */
   hands: PlayHand[];
   /** null = not decided yet. */
   insurance: number | null;
-  /** Chips up or down on the finished round, insurance included. */
-  won: number | null;
-  lastAction: string | null;
 }
 
 export interface Round {
@@ -57,23 +51,17 @@ export interface Round {
   hand: number;
 }
 
-export interface Table {
+export interface Table extends HouseTable<Player> {
   game: "blackjack";
-  code: string;
   config: Config;
-  hostId: string | null;
-  people: Player[];
-  running: boolean;
-  handNo: number;
   round: Round | null;
   timer: { kind: "next" | "bets" | "deal" | "insurance" | "turn" | "dealer"; at: number } | null;
-  /** Bumped at every new decision, so a late click can't act on a later one. */
-  seq: number;
 }
 
 export type Move =
   | { kind: "bet" | "insure"; amount: number }
   | { kind: "hit" | "stand" | "double" | "split" };
+export const MOVES: readonly Move["kind"][] = ["bet", "insure", "hit", "stand", "double", "split"];
 
 // ---------------------------------------------------------------- cards
 
@@ -105,36 +93,26 @@ export function newTable(code: string): Table {
 
 export function addPerson(t: Table, id: string, token: string, name: string): Player {
   const p: Player = { ...newMember(id, token, name), bet: 0, lastBet: 0, hands: [], insurance: null, won: null, lastAction: null };
-  t.people.push(p);
-  t.hostId ??= id;
+  enter(t, p);
   return p;
 }
 
-export function sit(t: Table, p: Player, ctx: Ctx): boolean {
-  if (p.seat !== null) {
-    p.standing = false;
-    return true;
-  }
-  const seat = freeSeat(t.people, MAX_SEATS);
-  if (seat === undefined) return false;
-  p.seat = seat;
-  p.away = false;
-  p.timeouts = 0;
-  if (p.bought === 0) p.chips = p.bought = t.config.startingChips;
-  ctx.events.push({ k: "join", id: p.id });
-  scheduleNext(t, ctx);
-  return true;
-}
+const house = houseGame<Player, Ctx>({
+  seats: MAX_SEATS,
+  newRound: (): Round & { phase: "bets" } => ({ phase: "bets", shoe: [], dealer: [], holeUp: false, turn: null, hand: 0 }),
+  noBet: () => ({ hands: [], insurance: null }),
+  play: deal,
+  finished: (p) => p.bet > 0,
+  covered: (_, p) => p.bet > 0,
+  inRound: (_, p) => p.hands.length > 0,
+  atStake,
+  giveUp: standAll,
+});
+export const { sit, stand, dropped, remove, canRebuy, rebuy, setAway, setRunning, scheduleNext } = house;
 
-/** Bets stay on the table once cards are out, so a player who leaves mid-round still finishes it. */
-export function stand(t: Table, p: Player, ctx: Ctx) {
-  if (p.seat === null) return;
-  if (p.hands.length) p.standing = true;
-  else {
-    takeBack(p);
-    p.seat = null;
-    checkBets(t, ctx);
-  }
+export function configure(t: Table, c: Config, ctx: Ctx) {
+  if (!validTimer(c.turnSeconds)) throw new RuleError("Timers must be 5 to 300 seconds.");
+  house.configure(t, c, ctx);
 }
 
 /** Stand on everything and decline insurance, so nobody waits for someone who has gone. */
@@ -145,130 +123,10 @@ function standAll(t: Table, p: Player, ctx: Ctx) {
   else if (t.round?.turn === p.id) nextTurn(t, ctx);
 }
 
-/** Their connection closed. Someone who was already leaving isn't coming back to finish; anyone else might be. */
-export function dropped(t: Table, p: Player, ctx: Ctx) {
-  p.connected = false;
-  if (p.standing) standAll(t, p, ctx);
-}
+// ---------------------------------------------------------------- playing a round
 
-export function remove(t: Table, p: Player, ctx: Ctx) {
-  p.connected = false;
-  if (p.hands.length) {
-    p.removed = true;
-    standAll(t, p, ctx);
-  } else {
-    t.people = t.people.filter((x) => x !== p);
-    checkBets(t, ctx);
-  }
-  if (t.hostId === p.id) t.hostId = effectiveHost({ people: t.people.filter((x) => x !== p), hostId: null });
-}
-
-export function canRebuy(t: Table, p: Player): boolean {
-  const playing = p.bet > 0 || (p.hands.length > 0 && t.round?.phase !== "done");
-  return p.seat !== null && !playing && p.chips < t.config.minBet;
-}
-
-export function rebuy(t: Table, p: Player, ctx: Ctx) {
-  if (p.seat === null) throw new RuleError("Take a seat first.");
-  if (!canRebuy(t, p)) throw new RuleError("You can buy back in once you can't afford the minimum bet.");
-  p.chips += t.config.startingChips;
-  p.bought += t.config.startingChips;
-  p.rebuys = (p.rebuys ?? 0) + 1;
-  scheduleNext(t, ctx);
-}
-
-export function setAway(t: Table, p: Player, away: boolean, ctx: Ctx) {
-  p.away = away ? "manual" : false;
-  p.timeouts = 0;
-  if (away) {
-    takeBack(p);
-    checkBets(t, ctx);
-  } else scheduleNext(t, ctx);
-}
-
-export function setRunning(t: Table, running: boolean, ctx: Ctx) {
-  if (running && !canDeal({ ...t, running })) throw new RuleError("You need at least one player who can afford the minimum bet.");
-  t.running = running;
-  if (!running && t.round?.phase === "bets") closeBets(t);
-  scheduleNext(t, ctx);
-}
-
-export function configure(t: Table, c: Config, ctx: Ctx) {
-  if (!whole(c.minBet, 1, 1_000_000) || !whole(c.maxBet, c.minBet, 1_000_000))
-    throw new RuleError("The maximum bet must be at least the minimum bet.");
-  if (!whole(c.startingChips, c.minBet, 100_000_000)) throw new RuleError("Starting chips must cover the minimum bet.");
-  if (!whole(c.turnSeconds, 5, 300) || !whole(c.betSeconds, 5, 300)) throw new RuleError("Timers must be 5 to 300 seconds.");
-  if (t.round && t.round.phase !== "done") throw new RuleError("Settings can change between rounds. Pause the game first.");
-  t.config = { minBet: c.minBet, maxBet: c.maxBet, startingChips: c.startingChips, turnSeconds: c.turnSeconds, betSeconds: c.betSeconds };
-  // Nobody has played yet, so stacks can simply follow the setting.
-  if (t.handNo === 0) for (const p of t.people) if (p.bought) p.chips = p.bought = c.startingChips;
-  // A lower minimum can bring players back who were stuck without enough chips.
-  scheduleNext(t, ctx);
-}
-
-// ---------------------------------------------------------------- betting
-
-const eligible = (t: Table) =>
-  t.people.filter((p) => p.seat !== null && p.chips + p.bet >= t.config.minBet && !p.away && !p.standing && !p.removed);
-/** Someone has to be here, or an open table would keep the server busy for nothing. */
-const canDeal = (t: Table) => t.running && eligible(t).some((p) => p.connected);
 /** Everyone dealt in, in playing order. */
 const dealtIn = (t: Table) => t.people.filter((p) => p.hands.length).sort((a, b) => a.seat! - b.seat!);
-
-/** Start counting down to the next round, if there can be one. Safe to call at any time. */
-export function scheduleNext(t: Table, ctx: Ctx) {
-  if (!t.round && !t.timer && canDeal(t)) t.timer = { kind: "next", at: ctx.now + NEXT_PAUSE };
-}
-
-function takeBack(p: Player) {
-  p.chips += p.bet;
-  p.bet = 0;
-}
-
-function closeBets(t: Table) {
-  for (const p of t.people) takeBack(p);
-  t.round = null;
-  t.timer = null;
-}
-
-function clearRound(t: Table) {
-  t.round = null;
-  t.people = t.people.filter((p) => !p.removed);
-  for (const p of t.people) {
-    if (p.standing) p.seat = null;
-    Object.assign(p, { standing: false, bet: 0, hands: [], insurance: null, won: null, lastAction: null });
-  }
-}
-
-function openBets(t: Table, ctx: Ctx) {
-  t.round = { phase: "bets", shoe: [], dealer: [], holeUp: false, turn: null, hand: 0 };
-  t.seq++;
-  t.timer = { kind: "bets", at: ctx.now + t.config.betSeconds * 1000 };
-  ctx.events.push({ k: "bets" });
-}
-
-/** Deal early once nobody is left to wait for, or call the round off if nobody can play. */
-function checkBets(t: Table, ctx: Ctx) {
-  if (t.round?.phase !== "bets") return;
-  const players = eligible(t);
-  if (!players.length) closeBets(t);
-  else if (players.every((p) => p.bet > 0)) deal(t, ctx);
-}
-
-/** Time is up: whoever hasn't bet sits this one out. */
-function betsDue(t: Table, ctx: Ctx) {
-  for (const p of eligible(t)) {
-    if (p.bet > 0) continue;
-    p.timeouts++;
-    // One miss while disconnected, or two in a row while here, and we stop waiting for them.
-    if (!p.connected || p.timeouts >= 2) p.away = "timeout";
-  }
-  if (t.people.some((p) => p.bet > 0)) return deal(t, ctx);
-  closeBets(t);
-  scheduleNext(t, ctx);
-}
-
-// ---------------------------------------------------------------- playing a round
 
 const newHand = (cards: Card[], bet: number): PlayHand => ({ cards, bet, done: total(cards).value >= 21, outcome: null });
 
@@ -276,7 +134,7 @@ function deal(t: Table, ctx: Ctx) {
   const r = t.round!;
   r.phase = "deal";
   t.seq++;
-  r.shoe = ctx.shuffle();
+  r.shoe = ctx.shuffle(DECKS);
   t.handNo++;
   const players = t.people.filter((p) => p.bet > 0).sort((a, b) => a.seat! - b.seat!);
   const first = players.map(() => r.shoe.pop()!);
@@ -365,25 +223,16 @@ const payout = (outcome: Outcome, bet: number) =>
 
 function settle(t: Table, ctx: Ctx) {
   const r = t.round!;
-  ctx.events.push({ k: "collect" });
-  for (const p of dealtIn(t)) {
-    const insurance = p.insurance ?? 0;
-    let back = isNatural(r.dealer) ? insurance * 3 : 0;
-    let staked = insurance;
+  r.turn = null;
+  house.settle(t, dealtIn(t), (p) => {
+    let back = isNatural(r.dealer) ? (p.insurance ?? 0) * 3 : 0;
     for (const h of p.hands) {
       h.done = true;
       h.outcome = outcomeOf(h, p.hands.length > 1, r.dealer);
       back += payout(h.outcome, h.bet);
-      staked += h.bet;
     }
-    p.chips += back;
-    p.won = back - staked;
-    if (p.won > 0) ctx.events.push({ k: "win", id: p.id, amount: p.won });
-  }
-  r.turn = null;
-  r.phase = "done";
-  t.seq++;
-  t.timer = { kind: "next", at: ctx.now + RESULT_PAUSE };
+    return back;
+  }, ctx);
 }
 
 /** Chips out of the player's stack that haven't been settled yet. */
@@ -406,7 +255,7 @@ export interface Options {
 export function options(t: Table, p: Player): Options {
   const r = t.round;
   const none: Options = { bet: null, insure: null, moves: [] };
-  if (r?.phase === "bets" && eligible(t).includes(p)) {
+  if (r?.phase === "bets" && house.eligible(t).includes(p)) {
     const { minBet: min, maxBet } = t.config;
     const max = Math.min(maxBet, p.chips + p.bet);
     return { ...none, bet: { min, max, suggested: Math.min(max, Math.max(min, p.bet || p.lastBet)) } };
@@ -428,12 +277,12 @@ export function act(t: Table, p: Player, m: Move, ctx: Ctx) {
   if (m.kind === "bet") {
     if (!can.bet) throw new RuleError("Betting isn't open.");
     if (!whole(m.amount, can.bet.min, can.bet.max)) throw new RuleError(`Bet between ${can.bet.min} and ${can.bet.max}.`);
-    takeBack(p);
+    house.takeBack(p);
     p.chips -= m.amount;
     p.bet = m.amount;
     p.timeouts = 0;
     ctx.events.push({ k: "bet", id: p.id });
-    return checkBets(t, ctx);
+    return house.checkBets(t, ctx);
   }
   if (m.kind === "insure") {
     if (can.insure === null) throw new RuleError("Insurance isn't open.");
@@ -472,13 +321,9 @@ export function act(t: Table, p: Player, m: Move, ctx: Ctx) {
 
 /** Run whatever the timer was waiting for. Returns false if nothing is due yet. */
 export function tick(t: Table, ctx: Ctx): boolean {
-  if (!t.timer || t.timer.at > ctx.now) return false;
-  const { kind } = t.timer;
-  t.timer = null;
-  if (kind === "next") {
-    clearRound(t);
-    if (canDeal(t)) openBets(t, ctx);
-  } else if (kind === "bets") betsDue(t, ctx);
+  const kind = takeDue(t, ctx.now);
+  if (!kind) return false;
+  if (kind === "next" || kind === "bets") house.step(t, kind, ctx);
   else if (kind === "deal") offerInsurance(t, ctx);
   else if (kind === "insurance") {
     for (const p of dealtIn(t)) p.insurance ??= 0;
@@ -488,8 +333,7 @@ export function tick(t: Table, ctx: Ctx): boolean {
     const p = find(t, t.round!.turn)!;
     const strikes = p.timeouts + 1;
     act(t, p, { kind: "stand" }, ctx);
-    p.timeouts = strikes;
-    if (!p.connected || strikes >= 2) p.away = "timeout";
+    missed(p, strikes);
   }
   return true;
 }

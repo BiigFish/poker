@@ -2,12 +2,16 @@ import * as B from "./blackjack.ts";
 import type { Card } from "./cards.ts";
 import type { Media } from "./media.ts";
 import { canShow, FOLD_WIN_PAUSE, legal, RUNOUT_PAUSE, SHOWDOWN_PAUSE, STREET_PAUSE, type Action, type Config, type Legal, type Person, type Result, type Table } from "./engine.ts";
+import type { HouseConfig } from "./house.ts";
 import { effectiveHost, type GameEvent, type Member } from "./people.ts";
+import * as R from "./roulette.ts";
 
 /** Chosen when a table is opened; it stays that game. */
-export const GAMES = { poker: "Poker", blackjack: "Blackjack" } as const;
+export const GAMES = { poker: "Poker", blackjack: "Blackjack", roulette: "Roulette" } as const;
 export type Game = keyof typeof GAMES;
-export type AnyTable = Table | B.Table;
+export type AnyTable = Table | B.Table | R.Table;
+export type AnyConfig = AnyTable["config"];
+export type AnyMove = Action | B.Move | R.Move;
 
 export const REACTIONS = ["😂", "😮", "😭", "😡", "👏", "🔥", "🤡", "💀", "❤️", "🙏"];
 export const STICKERS = ["BLUFF", "NICE HAND", "SHIP IT", "TILT", "LUCKY", "OUCH", "🐟", "🦈", "💰", "👑", "🍀", "🚽"];
@@ -40,10 +44,10 @@ export interface ChatMessage {
 
 export type ClientMessage =
   | { t: "join"; token: string; name: string }
-  | { t: "act"; seq: number; action: Action | B.Move }
+  | { t: "act"; seq: number; action: AnyMove }
   | { t: "sit" | "stand" | "start" | "pause" | "rebuy" | "show" | "muck" | "addBot" | "removeBots" }
   | { t: "away"; away: boolean }
-  | { t: "settings"; config: Config | B.Config }
+  | { t: "settings"; config: AnyConfig }
   | { t: "kick"; id: string }
   | { t: "chat"; text: string }
   | { t: "react"; emoji: string }
@@ -109,7 +113,7 @@ export interface TableView {
   pause: { left: number; total: number } | null;
 }
 
-export type AnyView = View | BlackjackView;
+export type AnyView = View | BlackjackView | RouletteView;
 
 export interface PersonView extends MemberView {
   /** null entries are face-down cards. */
@@ -140,6 +144,13 @@ export interface View extends TableView {
   canShow: boolean;
 }
 
+/** What the games against the house have in common. */
+export interface HouseView extends TableView {
+  config: HouseConfig;
+  round: { phase: string } | null;
+  canRebuy: boolean;
+}
+
 export interface PlayerView extends MemberView {
   bet: number;
   hands: Pick<B.PlayHand, "cards" | "bet" | "outcome">[];
@@ -147,7 +158,7 @@ export interface PlayerView extends MemberView {
   won: number | null;
 }
 
-export interface BlackjackView extends TableView {
+export interface BlackjackView extends HouseView {
   game: "blackjack";
   config: B.Config;
   people: PlayerView[];
@@ -159,15 +170,37 @@ export interface BlackjackView extends TableView {
     hand: number;
   } | null;
   options: B.Options;
-  canRebuy: boolean;
+}
+
+export interface RoulettePlayerView extends MemberView {
+  /** Everything on the layout, together and spot by spot. */
+  bet: number;
+  bets: R.Bets;
+  ready: boolean;
+  won: number | null;
+}
+
+export interface RouletteView extends HouseView {
+  game: "roulette";
+  people: RoulettePlayerView[];
+  round: R.Round | null;
+  /** Where the ball is. During a spin, where it is about to land: betting has closed by then. */
+  pocket: R.Pocket | null;
+  /** null while you can't bet. */
+  options: R.Options | null;
 }
 
 /** What one person is allowed to know. Hidden cards, the deck and tokens never leave the server. */
 export function viewFor(t: Table, viewerId: string, now: number): View;
 export function viewFor(t: B.Table, viewerId: string, now: number): BlackjackView;
+export function viewFor(t: R.Table, viewerId: string, now: number): RouletteView;
 export function viewFor(t: AnyTable, viewerId: string, now: number): AnyView;
 export function viewFor(t: AnyTable, viewerId: string, now: number): AnyView {
-  return t.game === "blackjack" ? blackjackView(t, viewerId, now) : pokerView(t, viewerId, now);
+  switch (t.game) {
+    case "poker": return pokerView(t, viewerId, now);
+    case "blackjack": return blackjackView(t, viewerId, now);
+    case "roulette": return rouletteView(t, viewerId, now);
+  }
 }
 
 const memberView = (p: Member, inPlay: number): Omit<MemberView, "lastAction"> => ({
@@ -175,6 +208,11 @@ const memberView = (p: Member, inPlay: number): Omit<MemberView, "lastAction"> =
   connected: p.connected, away: !!p.away, standing: p.standing,
 });
 
+const tableView = (t: AnyTable, viewerId: string) => ({
+  code: t.code, you: viewerId, hostId: effectiveHost(t), running: t.running, handNo: t.handNo, seq: t.seq,
+});
+
+const timeLeft = (t: AnyTable, now: number) => Math.max(0, t.timer!.at - now);
 const pauseOf = (at: number, now: number, total: number) => ({ left: Math.min(total, Math.max(0, at - now)), total });
 
 /** In blackjack only the dealer's second card and the undealt cards are secret. */
@@ -183,8 +221,7 @@ function blackjackView(t: B.Table, viewerId: string, now: number): BlackjackView
   const viewer = t.people.find((p) => p.id === viewerId);
   const waiting = t.timer && ["bets", "insurance", "turn"].includes(t.timer.kind);
   return {
-    game: "blackjack", code: t.code, config: t.config, you: viewerId, hostId: effectiveHost(t),
-    running: t.running, handNo: t.handNo, seq: t.seq,
+    ...tableView(t, viewerId), game: "blackjack", config: t.config,
     people: t.people.filter((p) => !p.removed || p.hands.length).map((p) => ({
       ...memberView(p, B.atStake(t, p)),
       bet: p.bet, insurance: p.insurance ?? 0, won: p.won, lastAction: p.lastAction,
@@ -193,9 +230,28 @@ function blackjackView(t: B.Table, viewerId: string, now: number): BlackjackView
     round: r && { phase: r.phase, dealer: r.dealer.map((c, i) => (i === 1 && !r.holeUp ? null : c)), turn: r.turn, hand: r.hand },
     options: viewer ? B.options(t, viewer) : { bet: null, insure: null, moves: [] },
     canRebuy: !!viewer && B.canRebuy(t, viewer),
-    turnLeft: waiting ? Math.max(0, t.timer!.at - now) : null,
+    turnLeft: waiting ? timeLeft(t, now) : null,
     pause: r && t.timer && !waiting
       ? pauseOf(t.timer.at, now, r.phase === "deal" ? B.DEAL_PAUSE : r.phase === "dealer" ? B.DEALER_PAUSE : B.RESULT_PAUSE) : null,
+  };
+}
+
+/** Nothing on a roulette table is secret: the pocket isn't chosen until betting has closed. */
+function rouletteView(t: R.Table, viewerId: string, now: number): RouletteView {
+  const r = t.round;
+  const viewer = t.people.find((p) => p.id === viewerId);
+  const betting = t.timer?.kind === "bets";
+  return {
+    ...tableView(t, viewerId), game: "roulette", config: t.config,
+    people: t.people.filter((p) => !p.removed || R.inRound(t, p)).map((p) => ({
+      ...memberView(p, R.atStake(t, p)), bet: p.bet, bets: p.bets, ready: p.ready, won: p.won, lastAction: p.lastAction,
+    })),
+    round: r && { phase: r.phase },
+    pocket: t.pocket,
+    options: viewer ? R.options(t, viewer) : null,
+    canRebuy: !!viewer && R.canRebuy(t, viewer),
+    turnLeft: betting ? timeLeft(t, now) : null,
+    pause: r && t.timer && !betting ? pauseOf(t.timer.at, now, r.phase === "spin" ? R.SPIN_PAUSE : R.RESULT_PAUSE) : null,
   };
 }
 
@@ -209,14 +265,7 @@ function pokerView(t: Table, viewerId: string, now: number): View {
     hands: Object.fromEntries(Object.entries(h.result.hands).filter(([id]) => t.people.some((p) => p.id === id && visible(p)))),
   };
   return {
-    game: "poker",
-    code: t.code,
-    config: t.config,
-    you: viewerId,
-    hostId: effectiveHost(t),
-    running: t.running,
-    handNo: t.handNo,
-    seq: t.seq,
+    ...tableView(t, viewerId), game: "poker", config: t.config,
     dealer: h ? (t.people.find((p) => p.inHand && p.seat === t.button)?.id ?? null) : null,
     people: t.people.filter((p) => !p.removed || p.inHand).map((p) => {
       return {
@@ -231,7 +280,7 @@ function pokerView(t: Table, viewerId: string, now: number): View {
     },
     legal: viewer ? legal(t, viewer) : null,
     canShow: !!viewer && canShow(t, viewer),
-    turnLeft: t.timer?.kind === "turn" ? Math.max(0, t.timer.at - now) : null,
+    turnLeft: t.timer?.kind === "turn" ? timeLeft(t, now) : null,
     pause: h && t.timer && t.timer.kind !== "turn"
       ? pauseOf(t.timer.at, now, h.result ? (h.result.showdown ? SHOWDOWN_PAUSE : FOLD_WIN_PAUSE) : h.reveal ? RUNOUT_PAUSE : STREET_PAUSE) : null,
   };

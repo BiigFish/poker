@@ -4,9 +4,12 @@
  * expressed as `table.timer`; the host environment calls `tick` when it is due.
  */
 import { evaluate, type Card } from "./cards.ts";
-import { effectiveHost, find, freeSeat, newMember, RuleError, whole, type Ctx, type Member } from "./people.ts";
+import {
+  applyConfig, buyBackIn, enter, find, missed, newMember, passHost, RuleError, takeDue, takeSeat, validTimer, whole,
+  type BaseTable, type CardCtx as Ctx, type Member,
+} from "./people.ts";
 
-export { effectiveHost, find, RuleError, type Ctx, type GameEvent } from "./people.ts";
+export { effectiveHost, find, RuleError, type CardCtx as Ctx, type GameEvent } from "./people.ts";
 
 export const MAX_SEATS = 10;
 export const STREET_PAUSE = 800;
@@ -56,22 +59,17 @@ export interface Hand {
   result: Result | null;
 }
 
-export interface Table {
+export interface Table extends BaseTable {
   game: "poker";
-  code: string;
   config: Config;
-  hostId: string | null;
   people: Person[];
-  running: boolean;
-  handNo: number;
   button: number;
   hand: Hand | null;
   timer: { kind: "turn" | "street" | "next"; at: number } | null;
-  /** Bumped whenever the turn changes, so a late click can't act on a later turn. */
-  seq: number;
 }
 
 export type Action = { kind: "fold" | "check" | "call" } | { kind: "raise"; to: number };
+export const MOVES: readonly Action["kind"][] = ["fold", "check", "call", "raise"];
 
 // ---------------------------------------------------------------- people
 
@@ -82,30 +80,22 @@ export function newTable(code: string): Table {
   };
 }
 
+/** Where everyone stands between hands. */
+const noHand = () => ({
+  cards: [] as Card[], inHand: false, folded: false, allIn: false,
+  bet: 0, committed: 0, acted: false, lastAction: null, shown: false, mucked: false,
+});
+
 export function addPerson(t: Table, id: string, token: string, name: string): Person {
-  const p: Person = {
-    ...newMember(id, token, name), cards: [], inHand: false, folded: false, allIn: false,
-    bet: 0, committed: 0, acted: false, lastAction: null, shown: false, mucked: false,
-  };
-  t.people.push(p);
-  t.hostId ??= id;
+  const p: Person = { ...newMember(id, token, name), ...noHand() };
+  enter(t, p);
   return p;
 }
 
 export function sit(t: Table, p: Person, ctx: Ctx): boolean {
-  if (p.seat !== null) {
-    p.standing = false;
-    return true;
-  }
-  const seat = freeSeat(t.people, MAX_SEATS);
-  if (seat === undefined) return false;
-  p.seat = seat;
-  p.away = false;
-  p.timeouts = 0;
-  if (p.bought === 0) p.chips = p.bought = t.config.startingChips;
-  ctx.events.push({ k: "join", id: p.id });
+  const seated = takeSeat(t, p, MAX_SEATS, ctx);
   scheduleNext(t, ctx);
-  return true;
+  return seated;
 }
 
 export function stand(t: Table, p: Person, ctx: Ctx) {
@@ -123,15 +113,18 @@ export function remove(t: Table, p: Person, ctx: Ctx) {
     p.removed = true;
     stand(t, p, ctx);
   } else t.people = t.people.filter((x) => x !== p);
-  if (t.hostId === p.id) t.hostId = effectiveHost({ ...t, people: t.people.filter((x) => x !== p), hostId: null });
+  passHost(t, p);
+}
+
+/** Their connection closed. Their hand waits for them until their turn runs out. */
+export function dropped(_t: Table, p: Person) {
+  p.connected = false;
 }
 
 export function rebuy(t: Table, p: Person, ctx: Ctx) {
   if (p.seat === null) throw new RuleError("Take a seat first.");
   if (p.chips > 0 || (p.inHand && !t.hand?.result)) throw new RuleError("You can buy back in once you're out of chips.");
-  p.chips = t.config.startingChips;
-  p.bought += t.config.startingChips;
-  p.rebuys = (p.rebuys ?? 0) + 1;
+  buyBackIn(t, p);
   scheduleNext(t, ctx);
 }
 
@@ -151,11 +144,9 @@ export function configure(t: Table, c: Config) {
   if (!whole(c.smallBlind, 1, 1_000_000) || !whole(c.bigBlind, c.smallBlind, 1_000_000))
     throw new RuleError("The big blind must be at least the small blind.");
   if (!whole(c.startingChips, c.bigBlind * 2, 100_000_000)) throw new RuleError("Starting chips must cover at least two big blinds.");
-  if (!whole(c.turnSeconds, 5, 300)) throw new RuleError("The turn timer must be 5 to 300 seconds.");
+  if (!validTimer(c.turnSeconds)) throw new RuleError("The turn timer must be 5 to 300 seconds.");
   if (t.hand && !t.hand.result) throw new RuleError("Settings can change between hands. Pause the game first.");
-  t.config = { smallBlind: c.smallBlind, bigBlind: c.bigBlind, startingChips: c.startingChips, turnSeconds: c.turnSeconds };
-  // Nobody has played yet, so stacks can simply follow the setting.
-  if (t.handNo === 0) for (const p of t.people) if (p.bought) p.chips = p.bought = c.startingChips;
+  applyConfig(t, c);
 }
 
 // ---------------------------------------------------------------- hand flow
@@ -197,10 +188,7 @@ function clearHand(t: Table) {
   t.people = t.people.filter((p) => !p.removed);
   for (const p of t.people) {
     if (p.standing) p.seat = null;
-    Object.assign(p, {
-      standing: false, cards: [], inHand: false, folded: false, allIn: false,
-      bet: 0, committed: 0, acted: false, lastAction: null, shown: false, mucked: false,
-    });
+    Object.assign(p, { standing: false, ...noHand() });
   }
 }
 
@@ -434,9 +422,8 @@ function showdown(t: Table, ctx: Ctx) {
 
 /** Run whatever the timer was waiting for. Returns false if nothing is due yet. */
 export function tick(t: Table, ctx: Ctx): boolean {
-  if (!t.timer || t.timer.at > ctx.now) return false;
-  const { kind } = t.timer;
-  t.timer = null;
+  const kind = takeDue(t, ctx.now);
+  if (!kind) return false;
   if (kind === "street") nextStreet(t, ctx);
   else if (kind === "next") {
     clearHand(t);
@@ -445,9 +432,7 @@ export function tick(t: Table, ctx: Ctx): boolean {
     const p = find(t, t.hand!.turn)!;
     const strikes = p.timeouts + 1;
     act(t, p, { kind: legal(t, p)!.canCheck ? "check" : "fold" }, ctx);
-    p.timeouts = strikes;
-    // One miss while disconnected, or two in a row while here, and we stop dealing them in.
-    if (!p.connected || strikes >= 2) p.away = "timeout";
+    missed(p, strikes);
   }
   return true;
 }

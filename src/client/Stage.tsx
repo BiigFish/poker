@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
-import { MAX_INK, type Game, type InkChunk, type MemberView, type PersonView, type TableView, type View } from "../shared/protocol.ts";
+import { MAX_INK, type Game, type InkChunk, type MemberView, type TableView } from "../shared/protocol.ts";
 import { Ink, MAX_LINE, type Line } from "./Ink.tsx";
-import { PlayingCard } from "./PlayingCard.tsx";
 import { play } from "./sound.ts";
 
 export const chips = (n: number) => n.toLocaleString("en-US");
@@ -10,19 +9,31 @@ export interface Spot { x: number; y: number }
 /** Something thrown onto the table that disappears by itself. */
 export interface Floater { key: number; kind: "sticker" | "react" | "bubble" | "chips"; from?: string; text: string; at: Spot; to?: Spot; tilt?: number; anchor?: string | null; image?: string; typed?: boolean }
 
-/** Seats sit on a rounded rectangle, in play order, with you at the bottom. The blackjack dealer has the top to itself. */
+/** Seats on a rounded rectangle. `turn` is how far around it, clockwise from the bottom, from 0 to 1. */
+function ring(turn: number): Spot {
+  const bend = (v: number) => Math.sign(v) * Math.abs(v) ** 0.72;
+  const angle = Math.PI / 2 + turn * 2 * Math.PI;
+  return { x: 50 + 41 * bend(Math.cos(angle)), y: 50 + 36 * bend(Math.sin(angle)) };
+}
+/** Where seat `i` of `n` goes, counting clockwise from you at the bottom. */
+const SEATING: Record<Game, (i: number, n: number) => Spot> = {
+  poker: (i, n) => ring(i / n),
+  // The dealer has the top to itself.
+  blackjack: (i, n) => ring(i / n <= 0.5 ? (i / n) * 0.75 : 0.25 + (i / n) * 0.75),
+  // The layout fills the middle, so everyone else sits up the left side and down the right.
+  roulette: (i, n) => {
+    if (i === 0) return ring(0);
+    const left = Math.ceil((n - 1) / 2);
+    const [nth, of] = i <= left ? [i - 1, left] : [n - 1 - i, n - 1 - left];
+    return { x: i <= left ? 9 : 91, y: 72 - ((nth + 0.5) / of) * 60 };
+  },
+};
+
+/** Seats in play order, with you at the bottom. */
 export function seatSpots(view: TableView & { game: Game }): Map<string, Spot> {
   const seated = view.people.filter((p) => p.seat !== null).sort((a, b) => a.seat! - b.seat!);
   const mine = Math.max(0, seated.findIndex((p) => p.id === view.you));
-  const bend = (v: number) => Math.sign(v) * Math.abs(v) ** 0.72;
-  return new Map(
-    seated.map((p, i) => {
-      const share = ((i - mine + seated.length) % seated.length) / seated.length;
-      const turn = view.game === "poker" ? share : share <= 0.5 ? share * 0.75 : 0.25 + share * 0.75;
-      const angle = Math.PI / 2 + turn * 2 * Math.PI;
-      return [p.id, { x: 50 + 41 * bend(Math.cos(angle)), y: 50 + 36 * bend(Math.sin(angle)) }];
-    }),
-  );
+  return new Map(seated.map((p, i) => [p.id, SEATING[view.game]((i - mine + seated.length) % seated.length, seated.length)]));
 }
 
 /** Straight to the side there is no room between the seat and the middle, so these bets hang below the name instead. */
@@ -35,7 +46,7 @@ export const betSpot = (s: Spot, game: Game): Spot => isSide(s) ? { x: s.x, y: s
   y: s.y + (50 - s.y) * (game === "blackjack" && s.y > 60 ? 0.72 : 0.44),
 });
 export const POT: Spot = { x: 50, y: 35 };
-/** The blackjack dealer, who sits where the pot would be in poker. */
+/** The house: the blackjack dealer or the roulette wheel, where the pot would be in poker. */
 export const HOUSE: Spot = { x: 50, y: 18 };
 
 /** The seat something was placed by, if any: see `Anchored`. */
@@ -146,49 +157,6 @@ export function Stage({ view, floaters, armed, onPlace, lines, pen, onInk, child
   );
 }
 
-export function PokerTable({ view, deadline, lobby }: { view: View; deadline: number | null; lobby: ReactNode }) {
-  const spots = seatSpots(view);
-  const { hand } = view;
-  const best = new Set(hand?.result?.winners.flatMap((w) => hand.result!.hands[w.id]?.best ?? []));
-  const showdown = !!hand?.result?.showdown;
-  return (
-    <>
-      {hand && (
-        <div className="center">
-          <div className="pot">Pot <b>{chips(hand.pot)}</b></div>
-          <div className="board">
-            {Array.from({ length: 5 }, (_, i) => {
-              const c = hand.board[i];
-              return c ? (
-                <PlayingCard
-                  key={`${view.handNo}-${i}`} card={c} best={showdown && best.has(c)} dim={showdown && !best.has(c)}
-                  style={{ animationDelay: i < 3 ? `${i * 120}ms` : "0ms" }}
-                />
-              ) : <span key={i} className="card slot" />;
-            })}
-          </div>
-          {/* Always there, so the board doesn't move when the bar comes and goes. */}
-          <div className="waiting">{view.pause && <Progress key={`${view.handNo}-${hand.board.length}-${!!hand.result}`} {...view.pause} />}</div>
-        </div>
-      )}
-      {lobby && <div className="center lobby">{lobby}</div>}
-
-      {[...spots.keys()].map((id, i) => {
-        const p = view.people.find((x) => x.id === id)!;
-        return (
-          <Seat
-            key={id} p={p} view={view} spots={spots} order={i} best={best}
-            deadline={hand?.turn === id ? deadline : null}
-          />
-        );
-      })}
-      {view.people.filter((p) => p.bet > 0 && spots.has(p.id) && !isSide(spots.get(p.id)!)).map((p) => (
-        <Wager key={p.id} at={betSpot(spots.get(p.id)!, view.game)}>{chips(p.bet)}</Wager>
-      ))}
-    </>
-  );
-}
-
 export function Wager({ at, children }: { at?: Spot; children: ReactNode }) {
   return <div className="bet" style={at && place(at)}><i className="disc" />{children}</div>;
 }
@@ -212,51 +180,6 @@ export function Plate({ p, dealer, clock }: { p: MemberView; dealer?: boolean; c
         <Rebuys count={p.rebuys} />
       </span>
       <span className="stack">{chips(p.chips)}</span>
-    </div>
-  );
-}
-
-function Seat({ p, view, spots, order, best, deadline }: {
-  p: PersonView; view: View; spots: Map<string, Spot>; order: number; best: Set<string>; deadline: number | null;
-}) {
-  const you = p.id === view.you;
-  const spot = spots.get(p.id)!;
-  const result = view.hand?.result;
-  const won = result?.winners.find((w) => w.id === p.id);
-  const label = result?.hands[p.id]?.label;
-  const broke = p.chips === 0 && !p.inHand;
-  const status = won ? `+${chips(won.amount)}`
-    : !p.connected ? "Offline"
-    : p.standing ? "Leaving"
-    : p.away ? "Away"
-    : broke ? "Out of chips"
-    : p.lastAction;
-
-  // Cards fly out from the middle of the table.
-  const from = { "--dx": `${50 - spot.x}cqw`, "--dy": `${50 - spot.y}cqh` } as CSSProperties;
-  return (
-    <div
-      className={["seat", you && "you", p.folded && "folded", p.shown && "shown", p.mucked && "mucked", deadline && "turn", won && "won", !p.inHand && "idle", spot.y < 30 && "top", Math.abs(spot.x - 50) < 1 && "mid", spots.size > 6 && "crowded"].filter(Boolean).join(" ")}
-      style={seatPlace(p.id, spots)}
-    >
-      <div className="hole" style={from}>
-        {p.cards.map((c, i) => (
-          <PlayingCard
-            key={`${view.handNo}-${i}-${c ? "up" : "down"}`} card={c}
-            best={!!won && !!c && best.has(c)}
-            style={{ animationDelay: `${(i * view.people.length + order) * 45}ms` }}
-          />
-        ))}
-      </div>
-      <Plate
-        p={p} dealer={view.dealer === p.id}
-        clock={deadline !== null && <Clock key={view.seq} deadline={deadline} total={view.config.turnSeconds * 1000} mine={you} />}
-      />
-      <div className="notes">
-      {p.bet > 0 && isSide(spot) && <Wager>{chips(p.bet)}</Wager>}
-      {status && <span className={`status${won ? " good" : p.lastAction === "All in" ? " hot" : ""}`}>{status}</span>}
-      {label && !p.folded && <span className="handname">{label}</span>}
-      </div>
     </div>
   );
 }
