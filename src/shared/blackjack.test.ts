@@ -310,6 +310,19 @@ describe("what players receive", () => {
   });
 });
 
+it("adds a round to the history when it is settled, with the dealer's whole hand", () => {
+  const x = table(2, "Ts 6h 9d Td 9h");
+  x.start(50);
+  const past = (id: string) => viewFor(x.t, id, x.ctx.now).history;
+  expect(past("p0")).toEqual([]);
+  x.next(); // p1 never bets, so the cards are dealt when time runs out
+  x.play(0, "stand");
+  expect(past("p0")).toEqual([]);
+  x.finish();
+  expect(past("p0")).toEqual([{ no: 1, won: 50, dealer: cards("6h Td 9h") }]);
+  expect(past("p1")[0]!.won).toBeNull();
+});
+
 it("tells players how long a pause lasts, but not while someone has to decide", () => {
   const x = table(1, "Ts 6h 9d Td 9h");
   const seen = (now = x.ctx.now) => viewFor(x.t, "p0", now);

@@ -6,6 +6,9 @@ import { pokerUi } from "./Poker.tsx";
 import { rouletteUi } from "./Roulette.tsx";
 import type { Spot } from "./Stage.tsx";
 
+/** One line of the History tab. */
+export interface PastRow { no: number; won: number | null; what: ReactNode }
+
 export interface GameUi {
   /** What one deal or spin is called. */
   word: "hand" | "round";
@@ -31,6 +34,8 @@ export interface GameUi {
   leastChips: number;
   leastPlayers: number;
   says: { /** What the host does: "Waiting for Ann to …" */ begin: string; tooFew: (host: boolean) => string; noChips: string; nobodyHere: string; next: string };
+  /** Past results, oldest first. */
+  history: PastRow[];
   /** Where collected bets go and winnings come from. */
   middle: Spot;
   /** Whose bets slide to the middle when they are collected. */

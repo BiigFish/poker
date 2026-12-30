@@ -325,3 +325,39 @@ it("tells players how long a pause lasts, but not while someone has to act", () 
   while (!t.hand!.result) next();
   expect(viewFor(t, "a", ctx.now).pause).toEqual({ left: E.SHOWDOWN_PAUSE, total: E.SHOWDOWN_PAUSE });
 });
+
+describe("history", () => {
+  const past = (t: E.Table, viewer = "p1") => viewFor(t, viewer, 0).history;
+  /** p0 loses with ace-king to p1's pair of queens. */
+  const beaten = () => {
+    const g = game([1000, 1000], stacked(["Qh Qc", "Ah Kc"], FILL));
+    g.act(0, "call");
+    g.act(1, "check");
+    while (!g.t.hand!.result) {
+      if (g.t.hand!.turn) E.act(g.t, E.find(g.t, g.t.hand!.turn)!, { kind: "check" }, g.ctx);
+      else g.advance();
+    }
+    return g;
+  };
+  it("gives each player only their own result, and spectators none", () => {
+    const { t } = beaten();
+    expect(past(t, "p0")).toMatchObject([{ no: 1, won: -10, board: cards(FILL), winners: [{ name: "P1", amount: 20 }] }]);
+    expect(past(t, "p1")[0]!.won).toBe(10);
+    expect(past(t, "nobody")[0]!.won).toBeNull();
+  });
+  it("never names a mucked hand, but adds one shown after the hand ended", () => {
+    const secret = beaten();
+    expect(past(secret.t)[0]!.shown).toEqual([{ name: "P1", cards: cards("Qh Qc"), label: "Pair of Queens" }]);
+    E.showOrMuck(secret.t, secret.p[0]!, false, secret.ctx);
+    secret.advance();
+    for (const id of ["p0", "p1"]) for (const card of ["Ah", "Kc"]) expect(JSON.stringify(past(secret.t, id))).not.toContain(card);
+    const open = beaten();
+    E.showOrMuck(open.t, open.p[0]!, true, open.ctx);
+    expect(past(open.t)[0]!.shown.map((s) => s.cards)).toContainEqual(cards("Ah Kc"));
+  });
+  it("shows no cards when everyone folds to a player who keeps theirs", () => {
+    const { t, act } = game([1000, 1000]);
+    act(0, "fold");
+    expect(past(t)).toMatchObject([{ won: 5, board: [], shown: [] }]);
+  });
+});

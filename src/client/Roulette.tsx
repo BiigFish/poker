@@ -15,6 +15,10 @@ export function rouletteUi(view: RouletteView): GameUi {
     deciding: !!view.options,
     awaited: !!view.options && !me?.ready,
     leaveWarning: view.round?.phase === "spin" && me?.bet ? "Leave the table? Your bets stay in until the ball lands." : null,
+    // Red to the left, black to the right and zeros between, like the boards beside real wheels.
+    history: view.history.map(({ no, won, pocket }) => ({
+      no, won, what: <b className={`past-pocket ${colorOf(pocket) ?? "zero"}`} aria-label={`${pocket} ${colorOf(pocket) ?? ""}`}>{pocket}</b>,
+    })),
     // Bets lie on the layout, not in front of the seats.
     paysIn: () => [],
     table: (props) => <RouletteTable view={view} {...props} />,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { GameEvent } from "./people.ts";
+import { MAX_HISTORY, type GameEvent } from "./people.ts";
 import { viewFor } from "./protocol.ts";
 import * as R from "./roulette.ts";
 
@@ -222,6 +222,25 @@ describe("what players receive", () => {
     expect(seen()).toMatchObject({ pocket: "17", round: { phase: "bets" }, turnLeft: 30_000, pause: null });
     expect(JSON.stringify(seen())).not.toContain("secret-token");
   });
+});
+
+it("lists past spins only once the ball has landed, and keeps the latest", () => {
+  const x = table(2, "17", "00");
+  const past = (id: string) => viewFor(x.t, id, x.ctx.now).history;
+  x.place(0, "17", 10);
+  x.next();
+  expect(past("p0")).toEqual([]);
+  x.next();
+  expect(past("p0")).toEqual([{ no: 1, pocket: "17", won: 350 }]);
+  expect(past("p1")).toEqual([{ no: 1, pocket: "17", won: null }]);
+  for (let i = 0; i < MAX_HISTORY + 5; i++) {
+    while (x.t.round?.phase !== "bets") x.next();
+    x.place(0, "red", 10);
+    x.press(0, "done");
+    x.next();
+  }
+  expect(past("p0")).toHaveLength(MAX_HISTORY);
+  expect(past("p0").at(-1)!.no).toBe(MAX_HISTORY + 6);
 });
 
 it("keeps only its own settings, and only between rounds", () => {

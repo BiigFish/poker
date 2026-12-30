@@ -14,7 +14,7 @@ Read [README.md](README.md) first: it covers the code layout and house rules. Th
 
 ## Must stay true
 
-- Hidden cards, the deck and seat tokens never leave the server. Everything a player receives about the game goes through `viewFor`. Results name cards too, so a mucked hand must be left out of them.
+- Hidden cards, the deck and seat tokens never leave the server. Everything a player receives about the game goes through `viewFor`. Results name cards too, so a mucked hand must be left out of them, and out of `history`.
 - The server checks every action and every uploaded file. Never trust the client.
 - The roulette pocket is chosen only once betting has closed, never before.
 - The rules in `src/shared/` (`engine.ts`, `blackjack.ts`, `roulette.ts`, `house.ts`) stay pure: no network, storage or clock. Waiting is always `table.timer`.

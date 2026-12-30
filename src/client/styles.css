@@ -292,7 +292,7 @@ kbd { font: inherit; font-size: 11px; font-weight: 400; opacity: 0.55; margin-le
 /* ---------- social panel */
 .social { grid-area: social; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--surface); }
 .social nav { display: flex; padding: 8px; gap: 2px; border-bottom: 1px solid var(--line); }
-.social nav button { flex: 1; padding: 0 4px; border-color: transparent; font-size: 13px; }
+.social nav button { flex: auto; padding: 0 2px; border-color: transparent; font-size: 12px; }
 .social nav .close { display: none; }
 .log { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
 .log b { color: var(--muted); }
@@ -345,6 +345,17 @@ kbd { font: inherit; font-size: 11px; font-weight: 400; opacity: 0.55; margin-le
 .people .net { font-weight: 700; font-variant-numeric: tabular-nums; }
 .people .offline { opacity: 0.5; }
 .people button { min-height: 28px; padding: 0 8px; }
+.history { list-style: none; margin: 8px 0 0; padding: 0; }
+.history li { display: flex; align-items: baseline; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); }
+.history small { color: var(--muted); }
+.history .what { flex: 1; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.history li > :last-child { min-width: 7ch; text-align: right; }
+.history .net { font-weight: 700; font-variant-numeric: tabular-nums; }
+.history .good { color: var(--good); }
+.card-names { display: inline-flex; gap: 5px; font-weight: 700; }
+.past-pocket { width: 34px; text-align: center; border-radius: 4px; justify-self: center; border: 1px solid var(--ink); }
+.past-pocket.red { justify-self: start; background: var(--red); border-color: var(--red); color: var(--surface); }
+.past-pocket.black { justify-self: end; background: var(--ink); color: var(--surface); }
 .reactions { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; padding: 8px; border-top: 1px solid var(--line); }
 .reactions button { border-color: transparent; font-size: 20px; padding: 0; min-height: 40px; }
 

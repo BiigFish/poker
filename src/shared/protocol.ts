@@ -1,9 +1,9 @@
 import * as B from "./blackjack.ts";
 import type { Card } from "./cards.ts";
 import type { Media } from "./media.ts";
-import { canShow, FOLD_WIN_PAUSE, legal, RUNOUT_PAUSE, SHOWDOWN_PAUSE, STREET_PAUSE, type Action, type Config, type Legal, type Person, type Result, type Table } from "./engine.ts";
+import { canShow, FOLD_WIN_PAUSE, isPublic, legal, RUNOUT_PAUSE, SHOWDOWN_PAUSE, STREET_PAUSE, type Action, type Config, type Legal, type PastHand, type Person, type Result, type Table } from "./engine.ts";
 import type { HouseConfig } from "./house.ts";
-import { effectiveHost, type GameEvent, type Member } from "./people.ts";
+import { effectiveHost, type GameEvent, type Member, type Past } from "./people.ts";
 import * as R from "./roulette.ts";
 
 /** Chosen when a table is opened; it stays that game. */
@@ -98,6 +98,9 @@ export interface MemberView {
   lastAction: string | null;
 }
 
+/** A past result as one player sees it: with their own win or loss, or null if they weren't playing. */
+export type Seen<E extends Past> = Omit<E, "won"> & { won: number | null };
+
 /** What every game shows about the table. */
 export interface TableView {
   code: string;
@@ -131,6 +134,7 @@ export interface View extends TableView {
   config: Config;
   people: PersonView[];
   dealer: string | null;
+  history: Seen<PastHand>[];
   hand: {
     board: Card[];
     turn: string | null;
@@ -161,6 +165,7 @@ export interface PlayerView extends MemberView {
 export interface BlackjackView extends HouseView {
   game: "blackjack";
   config: B.Config;
+  history: Seen<B.PastRound>[];
   people: PlayerView[];
   round: {
     phase: B.Round["phase"];
@@ -182,6 +187,7 @@ export interface RoulettePlayerView extends MemberView {
 
 export interface RouletteView extends HouseView {
   game: "roulette";
+  history: Seen<R.PastSpin>[];
   people: RoulettePlayerView[];
   round: R.Round | null;
   /** Where the ball is. During a spin, where it is about to land: betting has closed by then. */
@@ -212,6 +218,9 @@ const tableView = (t: AnyTable, viewerId: string) => ({
   code: t.code, you: viewerId, hostId: effectiveHost(t), running: t.running, handNo: t.handNo, seq: t.seq,
 });
 
+const historyFor = <E extends Past>(history: E[], viewerId: string): Seen<E>[] =>
+  history.map(({ won, ...rest }) => ({ ...rest, won: Object.hasOwn(won, viewerId) ? won[viewerId]! : null }));
+
 const timeLeft = (t: AnyTable, now: number) => Math.max(0, t.timer!.at - now);
 const pauseOf = (at: number, now: number, total: number) => ({ left: Math.min(total, Math.max(0, at - now)), total });
 
@@ -221,7 +230,7 @@ function blackjackView(t: B.Table, viewerId: string, now: number): BlackjackView
   const viewer = t.people.find((p) => p.id === viewerId);
   const waiting = t.timer && ["bets", "insurance", "turn"].includes(t.timer.kind);
   return {
-    ...tableView(t, viewerId), game: "blackjack", config: t.config,
+    ...tableView(t, viewerId), game: "blackjack", config: t.config, history: historyFor(t.history, viewerId),
     people: t.people.filter((p) => !p.removed || p.hands.length).map((p) => ({
       ...memberView(p, B.atStake(t, p)),
       bet: p.bet, insurance: p.insurance ?? 0, won: p.won, lastAction: p.lastAction,
@@ -242,7 +251,7 @@ function rouletteView(t: R.Table, viewerId: string, now: number): RouletteView {
   const viewer = t.people.find((p) => p.id === viewerId);
   const betting = t.timer?.kind === "bets";
   return {
-    ...tableView(t, viewerId), game: "roulette", config: t.config,
+    ...tableView(t, viewerId), game: "roulette", config: t.config, history: historyFor(t.history, viewerId),
     people: t.people.filter((p) => !p.removed || R.inRound(t, p)).map((p) => ({
       ...memberView(p, R.atStake(t, p)), bet: p.bet, bets: p.bets, ready: p.ready, won: p.won, lastAction: p.lastAction,
     })),
@@ -258,14 +267,14 @@ function rouletteView(t: R.Table, viewerId: string, now: number): RouletteView {
 function pokerView(t: Table, viewerId: string, now: number): View {
   const h = t.hand;
   const viewer = t.people.find((p) => p.id === viewerId);
-  const visible = (p: Person) => p.id === viewerId || p.shown || (!!h?.reveal && !p.folded);
+  const visible = (p: Person) => p.id === viewerId || isPublic(t, p);
   // A result names each hand's cards, so secret hands are left out of it.
   const result = h?.result && {
     ...h.result,
     hands: Object.fromEntries(Object.entries(h.result.hands).filter(([id]) => t.people.some((p) => p.id === id && visible(p)))),
   };
   return {
-    ...tableView(t, viewerId), game: "poker", config: t.config,
+    ...tableView(t, viewerId), game: "poker", config: t.config, history: historyFor(t.history, viewerId),
     dealer: h ? (t.people.find((p) => p.inHand && p.seat === t.button)?.id ?? null) : null,
     people: t.people.filter((p) => !p.removed || p.inHand).map((p) => {
       return {

@@ -297,7 +297,7 @@ function Game({ code, name }: { code: string; name: string }) {
         </footer>
       </main>
 
-      {panel && <Social view={view} chat={chat} send={send} media={media} onError={setToast} playSound={(ref) => void withMedia(ref, () => send({ t: "sound", sound: ref }))} armed={armed}
+      {panel && <Social view={view} word={ui.word} history={ui.history} chat={chat} send={send} media={media} onError={setToast} playSound={(ref) => void withMedia(ref, () => send({ t: "sound", sound: ref }))} armed={armed}
         setArmed={(s) => {
           setArmed(s);
           setPen(null);

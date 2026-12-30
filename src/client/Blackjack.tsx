@@ -4,7 +4,7 @@ import type { BlackjackView, PlayerView } from "../shared/protocol.ts";
 import { Amount, inRange, Presets, useKeys, useOnce } from "./controls.tsx";
 import type { GameUi } from "./games.tsx";
 import { houseStatus, houseUi } from "./house.ts";
-import { PlayingCard } from "./PlayingCard.tsx";
+import { CardNames, PlayingCard } from "./PlayingCard.tsx";
 import { quipFor } from "./quips.ts";
 import { betSpot, chips, Clock, isSide, Plate, Progress, seatPlace, seatSpots, Wager, type Spot } from "./Stage.tsx";
 
@@ -20,6 +20,11 @@ export function blackjackUi(view: BlackjackView): GameUi {
     awaited: deciding && !(bet && me?.bet),
     leaveWarning: view.round && view.round.phase !== "done" && me?.hands.length
       ? "Leave the table? Your hand stands, and your bet stays in until the round ends." : null,
+    history: view.history.map(({ no, won, dealer }) => {
+      const { value } = total(dealer);
+      const said = value > 21 ? "bust" : value === 21 && dealer.length === 2 ? "blackjack" : value;
+      return { no, won, what: <span>Dealer <b>{said}</b> <CardNames cards={dealer} /></span> };
+    }),
     // Only lost bets go to the dealer.
     paysIn: () => view.people.filter((p) => (p.won ?? 0) < 0).map((p) => p.id),
     table: (props) => <BlackjackTable view={view} {...props} />,

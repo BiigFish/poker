@@ -41,6 +41,14 @@ export interface WheelCtx extends Ctx {
   random: (below: number) => number;
 }
 
+/** A finished hand or round. Each game adds what happened. Never put a card here that wasn't turned up for everyone. */
+export interface Past {
+  no: number;
+  /** Chips up or down for everyone who played, by id. Players are only sent their own. */
+  won: Record<string, number>;
+}
+export const MAX_HISTORY = 30;
+
 /** What every table keeps, whatever is played on it. */
 export interface BaseTable {
   code: string;
@@ -49,6 +57,8 @@ export interface BaseTable {
   people: Member[];
   running: boolean;
   handNo: number;
+  /** The latest results, oldest first. */
+  history: Past[];
   timer: { kind: string; at: number } | null;
   /** Bumped at every new decision, so a late click can't act on a later one. */
   seq: number;
@@ -95,6 +105,10 @@ export function takeSeat(t: BaseTable, p: Member, seats: number, ctx: Ctx): bool
   if (p.bought === 0) p.chips = p.bought = t.config.startingChips;
   ctx.events.push({ k: "join", id: p.id });
   return true;
+}
+
+export function record<E extends Past>(t: { history: E[] }, entry: E) {
+  t.history = [...t.history, entry].slice(-MAX_HISTORY);
 }
 
 /** Someone was removed: if they were the host, somebody else takes over. */

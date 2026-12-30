@@ -3,7 +3,7 @@
  * waiting is `table.timer`. Betting and everything around the table is in house.ts.
  */
 import { houseGame, type HouseConfig, type HousePlayer, type HouseTable } from "./house.ts";
-import { enter, newMember, RuleError, takeDue, whole, type WheelCtx as Ctx } from "./people.ts";
+import { enter, newMember, RuleError, takeDue, whole, type Past, type WheelCtx as Ctx } from "./people.ts";
 
 export { RESULT_PAUSE } from "./house.ts";
 
@@ -101,10 +101,15 @@ export interface Round {
   phase: "bets" | "spin" | "done";
 }
 
+export interface PastSpin extends Past {
+  pocket: Pocket;
+}
+
 export interface Table extends HouseTable<Player> {
   game: "roulette";
   config: Config;
   round: Round | null;
+  history: PastSpin[];
   /** Where the ball is, or is about to land. Stays there until the next spin. */
   pocket: Pocket | null;
   timer: { kind: "next" | "bets" | "spin"; at: number } | null;
@@ -118,7 +123,7 @@ export const MOVES: readonly Move["kind"][] = ["place", "undo", "clear", "repeat
 export function newTable(code: string): Table {
   return {
     game: "roulette", code, config: { ...DEFAULT_CONFIG }, hostId: null, people: [], running: false,
-    handNo: 0, round: null, pocket: null, timer: null, seq: 0,
+    handNo: 0, history: [], round: null, pocket: null, timer: null, seq: 0,
   };
 }
 
@@ -144,6 +149,7 @@ const house = houseGame<Player, Ctx>({
   covered: (t, p) => p.bet >= t.config.minBet,
   inRound,
   atStake,
+  outcome: (t) => ({ pocket: (t as Table).pocket }),
 });
 export const { sit, stand, dropped, remove, canRebuy, rebuy, setAway, setRunning, configure, scheduleNext } = house;
 

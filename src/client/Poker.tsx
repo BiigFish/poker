@@ -4,7 +4,7 @@ import type { Action } from "../shared/engine.ts";
 import type { PersonView, View } from "../shared/protocol.ts";
 import { Amount, inRange, Presets, useKeys, useOnce } from "./controls.tsx";
 import type { GameUi } from "./games.tsx";
-import { PlayingCard } from "./PlayingCard.tsx";
+import { CardNames, PlayingCard } from "./PlayingCard.tsx";
 import { betSpot, chips, Clock, isSide, Plate, POT, Progress, seatPlace, seatSpots, Wager, type Spot } from "./Stage.tsx";
 
 export function pokerUi(view: View): GameUi {
@@ -32,6 +32,16 @@ export function pokerUi(view: View): GameUi {
       nobodyHere: "The bots will wait until someone is back in the game.",
       next: "Dealing…",
     },
+    history: view.history.map(({ no, won, board, winners, shown }) => ({
+      no, won,
+      what: (
+        <>
+          {winners.map((w, i) => <span key={i}><b>{w.name}</b> won {chips(w.amount)}</span>)}
+          {board.length > 0 && <span>Board <CardNames cards={board} /></span>}
+          {shown.map((s, i) => <span key={i}>{s.name} <CardNames cards={s.cards} />{s.label && <small> {s.label}</small>}</span>)}
+        </>
+      ),
+    })),
     middle: POT,
     paysIn: (before) => before.game === "poker" ? before.people.filter((p) => p.bet > 0).map((p) => p.id) : [],
     table: (props) => <PokerTable view={view} {...props} />,

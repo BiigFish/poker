@@ -95,7 +95,11 @@ export class PokerTable extends DurableObject {
     ctx.blockConcurrencyWhile(async () => {
       this.saved = (await ctx.storage.get<Saved>("saved")) ?? null;
       // Tables saved before blackjack existed don't say which game they are.
-      if (this.saved) this.saved.table.game ??= "poker";
+      if (this.saved) {
+        this.saved.table.game ??= "poker";
+        // Nor did they always keep a history.
+        this.saved.table.history ??= [];
+      }
       this.media = (await ctx.storage.get<SavedMedia>("media")) ?? NO_MEDIA;
     });
     // Answers keep-alives without waking the object.

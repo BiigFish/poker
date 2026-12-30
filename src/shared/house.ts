@@ -4,7 +4,7 @@
  * Pure state + functions, like the games themselves.
  */
 import {
-  applyConfig, buyBackIn, missed, passHost, RuleError, takeSeat, validTimer, whole, type BaseTable, type Ctx, type Member,
+  applyConfig, buyBackIn, missed, passHost, record, RuleError, takeSeat, validTimer, whole, type BaseTable, type Ctx, type Member,
 } from "./people.ts";
 
 export const NEXT_PAUSE = 1500;
@@ -49,6 +49,8 @@ interface HouseRules<P extends HousePlayer, C extends Ctx> {
   inRound(t: HouseTable<P>, p: P): boolean;
   /** Chips out of the player's stack that haven't been settled yet. */
   atStake(t: HouseTable<P>, p: P): number;
+  /** What the history says about the finished round. */
+  outcome(t: HouseTable<P>): object;
   /** They have gone for good: decide whatever the round still needs from them. */
   giveUp?(t: HouseTable<P>, p: P, ctx: C): void;
 }
@@ -197,6 +199,7 @@ export function houseGame<P extends HousePlayer, C extends Ctx>(rules: HouseRule
       p.chips += paid;
       if (p.won > 0) ctx.events.push({ k: "win", id: p.id, amount: p.won });
     }
+    record(t, { no: t.handNo, won: Object.fromEntries(players.map((p) => [p.id, p.won!])), ...rules.outcome(t) });
     t.round!.phase = "done";
     t.seq++;
     t.timer = { kind: "next", at: ctx.now + RESULT_PAUSE };
