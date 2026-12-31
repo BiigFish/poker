@@ -145,7 +145,7 @@ export function houseGame<P extends HousePlayer, C extends Ctx>(rules: HouseRule
 
   function takeBack(p: P) {
     p.chips += p.bet;
-    Object.assign(p, { bet: 0, ...rules.noBet() });
+    Object.assign(p, { bet: 0, lastAction: null, ...rules.noBet() });
   }
 
   function closeBets(t: T) {

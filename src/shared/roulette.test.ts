@@ -130,8 +130,10 @@ describe("betting", () => {
     ]) {
       const x = table(2);
       x.place(0, "17", 100);
+      x.press(0, "done");
+      expect(x.people[0]!.lastAction).toBe("Ready");
       undo(x);
-      expect(x.people[0]).toMatchObject({ chips: 1000, bet: 0, bets: {} });
+      expect(x.people[0]).toMatchObject({ chips: 1000, bet: 0, bets: {}, ready: false, lastAction: null });
     }
   });
 });
