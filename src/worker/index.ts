@@ -5,7 +5,7 @@ import {
   hashOf, inspect, MAX_IMAGE_BYTES, MAX_PER_PERSON, MAX_TABLE_BYTES, MEDIA_NAME, mediaId, type Media, type MediaKind,
 } from "../shared/media.ts";
 import { find, RuleError, type Member } from "../shared/people.ts";
-import {
+import { anchorOf, ON_LAYOUT,
   GAME_IDS, GAMES, INKS, MAX_INK, MAX_STICKER_TEXT, REACTIONS, SOUNDS, STICKERS, textOf, textRef,
   type AnyTable, type ChatMessage, type ClientMessage, type RoomEvents, type ServerMessage, type SocialEvent,
 } from "../shared/protocol.ts";
@@ -301,7 +301,7 @@ export class PokerTable extends DurableObject {
   private handleSocial(from: WebSocket, me: Member, msg: ClientMessage): boolean {
     let out: SocialEvent;
     if ((msg.t === "draw" || msg.t === "sticker") && !isGame(msg.game)) return true;
-    const anchor = "anchor" in msg && this.saved!.room.tables[msg.game].people.some((p) => p.id === msg.anchor && p.seat !== null) ? msg.anchor : null;
+    const anchor = "anchor" in msg ? anchorOf(msg.game, this.saved!.room.tables[msg.game].people, msg.anchor) : null;
     if (msg.t === "draw") {
       const { points, stroke, color } = msg;
       if (!INKS.includes(color) || !Number.isInteger(stroke) || anchor !== (msg.anchor ?? null)) return true;
@@ -333,7 +333,7 @@ export class PokerTable extends DurableObject {
         sticker = textRef(words);
       } else if (!STICKERS.includes(sticker) && !this.shared("sticker", sticker)) return true;
       if (!Number.isFinite(msg.x) || !Number.isFinite(msg.y)) return true;
-      const inside = (n: number) => (anchor ? Math.min(20, Math.max(-20, n)) : Math.min(95, Math.max(5, n)));
+      const inside = (n: number) => (anchor === ON_LAYOUT ? Math.min(100, Math.max(0, n)) : anchor ? Math.min(20, Math.max(-20, n)) : Math.min(95, Math.max(5, n)));
       out = { t: "sticker", game: msg.game, from: me.id, sticker, anchor, x: inside(msg.x), y: inside(msg.y) };
     } else return false;
 

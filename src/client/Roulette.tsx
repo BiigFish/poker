@@ -98,7 +98,7 @@ function RouletteTable({ view, deadline, lobby, act }: {
         const status = houseStatus(p, view, p.bet > 0) ?? p.lastAction;
         return (
           <div
-            key={id} style={{ ...seatPlace(id, spots), "--others": spots.size - 1 } as CSSProperties}
+            key={id} data-seat={id} style={{ ...seatPlace(id, spots), "--others": spots.size - 1 } as CSSProperties}
             className={["seat", you ? "you mid" : "listed", !you && spots.size > 4 && "pair", won && "won", !p.bet && "idle"].filter(Boolean).join(" ")}
           >
             {won && <Burst />}

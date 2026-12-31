@@ -26,7 +26,7 @@ Read [README.md](README.md) first: it covers the code layout and house rules. Th
 - Stickers lie beneath cards, chips and names. Anything that can sit above a sticker needs a solid background, not transparency.
 - Drawings go on top but stay see-through, so text under them is readable. They must also show on the black roulette squares, so no `mix-blend-mode: multiply`.
 - Seat positions depend on the table's shape for roulette: use `seatSpots(view, shape)` with `TableShape`, and match the bands in `styles.css`.
-- Each player sees themselves at the bottom. Anything placed near a seat is stored relative to that seat (`Anchored`).
+- Each player sees themselves at the bottom. Anything placed near a seat is stored relative to that seat (`Anchored`). At roulette, anything on the layout is stored relative to the layout instead (`ON_LAYOUT`), because it lies close to the seats and is turned on phones.
 - Bots only play while a person with chips is in the game. Otherwise an open tab could use up Cloudflare's free daily allowance.
 
 ## Known and accepted

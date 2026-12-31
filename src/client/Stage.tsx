@@ -1,8 +1,9 @@
 import { createContext, useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
-import { MAX_INK, type Game, type InkChunk, type MemberView, type TableView } from "../shared/protocol.ts";
+import { MAX_INK, ON_LAYOUT, type Game, type InkChunk, type MemberView, type TableView } from "../shared/protocol.ts";
 import { Stack } from "./Chips.tsx";
 import type { Headline } from "./cues.ts";
 import { Ink, MAX_LINE, type Line } from "./Ink.tsx";
+import { fromScreen, toScreen } from "./layout.ts";
 import { play } from "./sound.ts";
 
 export const chips = (n: number) => n.toLocaleString("en-US");
@@ -70,7 +71,17 @@ function seatNear(spots: Map<string, Spot>, at: Spot): string | null {
   const [id, spot] = [...spots].sort((a, b) => reach(a[1]) - reach(b[1]))[0] ?? [];
   return id && spot && reach(spot) <= 1 ? id : null;
 }
+/** Roulette seats are too close to the layout for that, so there it has to be on the seat itself. */
+function seatUnder(stage: HTMLElement, e: PointerEvent): string | null {
+  for (const el of stage.querySelectorAll<HTMLElement>("[data-seat]")) if (covers(el.getBoundingClientRect(), e)) return el.dataset.seat!;
+  return null;
+}
+const covers = (r: DOMRect, e: PointerEvent) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+const within = (r: DOMRect, e: PointerEvent): Spot => ({ x: ((e.clientX - r.left) / r.width) * 100, y: ((e.clientY - r.top) / r.height) * 100 });
 const round = (n: number) => Math.round(n * 10) / 10;
+/** The server takes nothing further out than this. */
+const FURTHEST = 200;
+const limit = (n: number) => round(Math.min(FURTHEST, Math.max(-FURTHEST, n)));
 
 /** Keeps a seat on the table, and tells the styles how far away its neighbors are, in percent of the width. */
 export function seatPlace(id: string, spots: Map<string, Spot>): CSSProperties {
@@ -103,10 +114,22 @@ export function Stage({ view, floaters, armed, onPlace, lines, pen, onInk, child
   }, []);
   const spots = seatSpots(view, shape);
 
-  const line = useRef<{ pointer: number; chunk: InkChunk; origin: Spot; last: Spot; count: number; sent: number } | null>(null);
-  const spotOf = (e: PointerEvent<HTMLDivElement>): Spot => {
-    const r = e.currentTarget.getBoundingClientRect();
-    return { x: ((e.clientX - r.left) / r.width) * 100, y: ((e.clientY - r.top) / r.height) * 100 };
+  const line = useRef<{ pointer: number; chunk: InkChunk; last: Spot; end: Spot; count: number; sent: number } | null>(null);
+  const spotOf = (e: PointerEvent<HTMLDivElement>): Spot => within(e.currentTarget.getBoundingClientRect(), e);
+  /** Where the pointer is as others need to know it: see `Anchored`. */
+  const from = (e: PointerEvent<HTMLDivElement>, anchor: string | null): Spot | null => {
+    if (anchor === ON_LAYOUT) {
+      const layout = e.currentTarget.querySelector(".layout");
+      return layout && fromScreen(within(layout.getBoundingClientRect(), e), shape === "tall");
+    }
+    const at = spotOf(e);
+    const origin = anchor === null ? { x: 0, y: 0 } : spots.get(anchor);
+    return origin ? { x: at.x - origin.x, y: at.y - origin.y } : null;
+  };
+  const anchorAt = (e: PointerEvent<HTMLDivElement>): string | null => {
+    if (view.game !== "roulette") return seatNear(spots, spotOf(e));
+    const layout = e.currentTarget.querySelector(".layout");
+    return layout && covers(layout.getBoundingClientRect(), e) ? ON_LAYOUT : seatUnder(e.currentTarget, e);
   };
   const newStroke = () => Math.floor(Math.random() * 1e9);
   const flush = () => {
@@ -118,15 +141,16 @@ export function Stage({ view, floaters, armed, onPlace, lines, pen, onInk, child
   };
   const down = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
-    const at = spotOf(e);
-    const anchor = seatNear(spots, at);
-    const origin = (anchor && spots.get(anchor)) || { x: 0, y: 0 };
-    if (armed) return onPlace(at.x - origin.x, at.y - origin.y, anchor);
+    if (!armed && !pen) return;
+    const anchor = anchorAt(e);
+    const at = from(e, anchor);
+    if (!at) return;
+    if (armed) return onPlace(at.x, at.y, anchor);
     if (!pen || line.current) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     line.current = {
-      pointer: e.pointerId, origin, last: at, count: 1, sent: 0,
-      chunk: { stroke: newStroke(), color: pen, anchor, points: [round(at.x - origin.x), round(at.y - origin.y)] },
+      pointer: e.pointerId, last: spotOf(e), end: at, count: 1, sent: 0,
+      chunk: { stroke: newStroke(), color: pen, anchor, points: [limit(at.x), limit(at.y)] },
     };
     flush();
   };
@@ -135,13 +159,17 @@ export function Stage({ view, floaters, armed, onPlace, lines, pen, onInk, child
     if (!l || l.pointer !== e.pointerId) return;
     const at = spotOf(e);
     if (Math.hypot(at.x - l.last.x, at.y - l.last.y) < 0.3) return;
+    const next = from(e, l.chunk.anchor);
+    // The layout can make way for the wheel, or the seat become empty, in the middle of a line.
+    if (!next) return;
     if (l.count >= MAX_LINE) {
       flush();
-      l.chunk = { ...l.chunk, stroke: newStroke(), points: [round(l.last.x - l.origin.x), round(l.last.y - l.origin.y)] };
+      l.chunk = { ...l.chunk, stroke: newStroke(), points: [limit(l.end.x), limit(l.end.y)] };
       l.count = 1;
     }
-    l.chunk.points.push(round(at.x - l.origin.x), round(at.y - l.origin.y));
+    l.chunk.points.push(limit(next.x), limit(next.y));
     l.last = at;
+    l.end = next;
     l.count++;
     // Often enough to look live, seldom enough for the server's limit.
     if (Date.now() - l.sent > 120 || l.chunk.points.length >= MAX_INK) flush();
@@ -152,22 +180,34 @@ export function Stage({ view, floaters, armed, onPlace, lines, pen, onInk, child
     line.current = null;
   };
 
+  const stuck = (f: Floater, at: Spot) => (
+    <div
+      key={f.key} className={`sticker${f.typed ? " stamp typed" : !f.image && /^[A-Z ]+$/.test(f.text) ? " stamp" : ""}`}
+      style={{ ...place(at), "--tilt": `${f.tilt ?? 0}deg` } as CSSProperties}
+    >{f.image ? <img src={f.image} alt={f.text} /> : f.text}</div>
+  );
+  const stickers = floaters.filter((f) => f.kind === "sticker");
+  /** Lies exactly where the roulette layout does. */
+  const over = `over-layout${spots.size < 2 ? " alone" : ""}`;
+
   return (
     <div ref={measure} className={["stage", shape, `at-${view.game}`, spots.size > 6 && "full", (armed || pen) && "armed"].filter(Boolean).join(" ")} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
       {view.game !== "roulette" && <div className="felt" />}
       {/* Before everything else, so stickers always lie beneath cards, chips and names. */}
-      {floaters.filter((f) => f.kind === "sticker").map((f) => {
+      {stickers.map((f) => {
         const origin = f.anchor ? spots.get(f.anchor) : { x: 0, y: 0 };
-        if (!origin) return null;
-        return (
-          <div
-            key={f.key} className={`sticker${f.typed ? " stamp typed" : !f.image && /^[A-Z ]+$/.test(f.text) ? " stamp" : ""}`}
-            style={{ ...place({ x: origin.x + f.at.x, y: origin.y + f.at.y }), "--tilt": `${f.tilt ?? 0}deg` } as CSSProperties}
-          >{f.image ? <img src={f.image} alt={f.text} /> : f.text}</div>
-        );
+        return origin && stuck(f, { x: origin.x + f.at.x, y: origin.y + f.at.y });
       })}
+      {view.game === "roulette" && <div className={over}>{stickers.filter((f) => f.anchor === ON_LAYOUT).map((f) => stuck(f, toScreen(f.at, shape === "tall")))}</div>}
       <TableShape value={shape}>{children}</TableShape>
-      <Ink lines={lines} spots={spots} />
+      <Ink
+        lines={lines.filter((l) => l.anchor !== ON_LAYOUT)}
+        at={(anchor, p) => {
+          const origin = anchor === null ? { x: 0, y: 0 } : spots.get(anchor);
+          return origin ? { x: origin.x + p.x, y: origin.y + p.y } : null;
+        }}
+      />
+      {view.game === "roulette" && <div className={`${over} drawn`}><Ink lines={lines.filter((l) => l.anchor === ON_LAYOUT)} at={(_, p) => toScreen(p, shape === "tall")} /></div>}
       {floaters.filter((f) => f.kind !== "sticker").map((f) => {
         const at = f.from && f.kind !== "chips" ? spots.get(f.from) ?? { x: 50, y: 92 } : f.at;
         const to = f.toSeat ? spots.get(f.toSeat) : f.to;

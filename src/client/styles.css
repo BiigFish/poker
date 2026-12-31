@@ -294,7 +294,7 @@ header { grid-area: header; display: flex; align-items: center; gap: 8px; paddin
 
 /* ---------- roulette */
 /* --u is one number along the layout, --v one across it. The bands match where `roulette` in Stage.tsx puts the seats. */
-.roulette { --u: min(78px, (100cqw - 20px) / 14); --v: min(54px, var(--u) * 1.4, 7.7cqh); }
+.roulette, .over-layout { --u: min(78px, (100cqw - 20px) / 14); --v: min(54px, var(--u) * 1.4, 7.7cqh); }
 .wheel-side { position: absolute; left: 0; width: 53%; top: 2%; height: 45%; display: grid; place-items: center; }
 .wheel-info { position: absolute; left: 54%; right: 3%; top: 2%; height: 18%; display: grid; align-content: center; gap: 1.2cqh; }
 .wheel-info .prompt { position: relative; display: grid; gap: 4px; width: 100%; max-width: none; padding: 0 0 8px; background: var(--bg); border-radius: 0; font-size: clamp(20px, 3cqw, 32px); line-height: 1.1; }
@@ -344,7 +344,9 @@ header { grid-area: header; display: flex; align-items: center; gap: 8px; paddin
 /* Out on the rim, then down into the pocket. */
 @keyframes drop { 0%, 55% { transform: translateY(-15.5px); } 72% { transform: translateY(0); } 80% { transform: translateY(-5px); } 90% { transform: none; } }
 
-.layout { --size: clamp(20px, min(var(--u), var(--v)) * 0.82, 40px); position: absolute; left: 50%; translate: -50% 0; top: calc(68.5% - var(--v) * 2.5); width: calc(var(--u) * 14); height: calc(var(--v) * 5); }
+.layout { --size: clamp(20px, min(var(--u), var(--v)) * 0.82, 40px); }
+/* The second holds the drawings and stickers placed on the first. */
+.layout, .over-layout { position: absolute; left: 50%; translate: -50% 0; top: calc(68.5% - var(--v) * 2.5); width: calc(var(--u) * 14); height: calc(var(--v) * 5); }
 .spot {
   position: absolute; left: calc((var(--a) - var(--w) / 2) * var(--u)); top: calc((var(--b) - var(--h) / 2) * var(--v)); width: calc(var(--w) * var(--u)); height: calc(var(--h) * var(--v));
   display: grid; place-items: center; min-height: 0; padding: 0; border-radius: 0; font-weight: 700; line-height: 1.1;
@@ -400,21 +402,21 @@ header { grid-area: header; display: flex; align-items: center; gap: 8px; paddin
 .low .wheel-side { width: 100%; top: 17%; height: 70%; display: flex; justify-content: center; gap: 24px; }
 .low .wheel { width: 68cqh; }
 .low .my-bets { flex: 0 1 380px; }
-.low .roulette { --v: min(var(--u), 13.6cqh); }
-.low .layout { top: 17.5%; }
+.low :is(.roulette, .over-layout) { --v: min(var(--u), 13.6cqh); }
+.low :is(.layout, .over-layout) { top: 17.5%; }
 /* A phone on its side: only the layout fits. */
 @container (max-height: 270px) {
   .at-roulette .seat { display: none; }
-  .low .roulette { --v: calc((100cqh - 48px) / 5); }
-  .low .layout { top: 42px; }
+  .low :is(.roulette, .over-layout) { --v: calc((100cqh - 48px) / 5); }
+  .low :is(.layout, .over-layout) { top: 42px; }
   .low .wheel-side { top: 42px; height: calc(100% - 46px); }
   .low .wheel { width: calc(100cqh - 50px); }
   .low .spot.cell { font-size: 15px; }
 }
 /* The numbers run down the table, 1 on the left and 3 on the right, with the outside bets to their left. */
-.tall .roulette { --u: calc(75cqh / 14); --v: min(80px, (100cqw - 16px) / 5); --top: 17%; }
-.tall .roulette.alone { --u: calc(82cqh / 14); --top: 10%; }
-.tall .layout { width: calc(var(--v) * 5); height: calc(var(--u) * 14); top: var(--top); }
+.tall :is(.roulette, .over-layout) { --u: calc(75cqh / 14); --v: min(80px, (100cqw - 16px) / 5); --top: 17%; }
+.tall :is(.roulette, .over-layout).alone { --u: calc(82cqh / 14); --top: 10%; }
+.tall :is(.layout, .over-layout) { width: calc(var(--v) * 5); height: calc(var(--u) * 14); top: var(--top); }
 .tall .spot { left: calc((5 - var(--b) - var(--h) / 2) * var(--v)); top: calc((var(--a) - var(--w) / 2) * var(--u)); width: calc(var(--h) * var(--v)); height: calc(var(--w) * var(--u)); }
 .tall .spot.cell { font-size: 18px; }
 .tall .spot.cell.outside { font-size: 16px; }
@@ -427,6 +429,11 @@ header { grid-area: header; display: flex; align-items: center; gap: 8px; paddin
 .ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; opacity: 0.55; }
 .ink path { fill: none; stroke-width: 4px; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; transition: opacity 0.8s; }
 .ink .fading { opacity: 0; }
+.over-layout { pointer-events: none; }
+.over-layout.drawn { z-index: 4; }
+.over-layout .ink { overflow: visible; }
+/* The wheel has taken its place. */
+.stage:not(:has(.layout)) .over-layout { display: none; }
 
 /* Fixed height, so the table never jumps when it becomes your turn. */
 footer { height: 126px; flex: none; padding: 0 12px max(10px, env(safe-area-inset-bottom)); box-sizing: content-box; display: grid; grid-template-columns: minmax(0, 1fr); align-content: end; justify-items: center; }
