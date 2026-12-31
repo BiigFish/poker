@@ -4,6 +4,7 @@ import { GAMES, type Game } from "../shared/protocol.ts";
 const ABOUT: Record<Game, string> = {
   poker: "Casual Texas Hold'em.",
   blackjack: "Everyone against the house.",
+  roulette: "Double zero, one wheel for all.",
 };
 
 export function Home() {

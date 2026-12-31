@@ -23,15 +23,44 @@ export interface Member {
 }
 
 export type GameEvent =
-  | { k: "deal" | "board" | "collect" | "bets" | "flip" }
+  | { k: "deal" | "board" | "collect" | "bets" | "flip" | "spin" }
   | { k: "fold" | "check" | "call" | "raise" | "allin" | "join" | "turn" | "show" | "muck"; id: string }
-  | { k: "bet" | "insure" | "hit" | "stand" | "double" | "split" | "bust"; id: string }
+  | { k: "bet" | "insure" | "hit" | "stand" | "double" | "split" | "bust" | "ready"; id: string }
   | { k: "win"; id: string; amount: number };
 
+/** What the server hands the rules with every call. */
 export interface Ctx {
   now: number;
-  shuffle: () => Card[];
   events: GameEvent[];
+}
+export interface CardCtx extends Ctx {
+  shuffle: (decks?: number) => Card[];
+}
+export interface WheelCtx extends Ctx {
+  /** A fair random whole number from 0 up to, but not including, `below`. */
+  random: (below: number) => number;
+}
+
+/** A finished hand or round: everyone who played, and their chips up or down. Never put cards here: some were kept secret. */
+export interface Past {
+  no: number;
+  players: { id: string; name: string; won: number }[];
+}
+export const MAX_HISTORY = 30;
+
+/** What every table keeps, whatever is played on it. */
+export interface BaseTable {
+  code: string;
+  config: { startingChips: number };
+  hostId: string | null;
+  people: Member[];
+  running: boolean;
+  handNo: number;
+  /** The latest results, oldest first. */
+  history: Past[];
+  timer: { kind: string; at: number } | null;
+  /** Bumped at every new decision, so a late click can't act on a later one. */
+  seq: number;
 }
 
 export class RuleError extends Error {}
@@ -55,4 +84,63 @@ export function freeSeat(people: Member[], seats: number): number | undefined {
   return Array.from({ length: seats }, (_, i) => i).find((i) => !taken.has(i));
 }
 
+/** Adds someone to the table. The first one in is the host. */
+export function enter(t: BaseTable, p: Member) {
+  t.people.push(p);
+  t.hostId ??= p.id;
+}
+
+/** Puts someone in the lowest empty seat, or cancels their leaving. Returns false if every seat is taken. */
+export function takeSeat(t: BaseTable, p: Member, seats: number, ctx: Ctx): boolean {
+  if (p.seat !== null) {
+    p.standing = false;
+    return true;
+  }
+  const seat = freeSeat(t.people, seats);
+  if (seat === undefined) return false;
+  p.seat = seat;
+  p.away = false;
+  p.timeouts = 0;
+  if (p.bought === 0) p.chips = p.bought = t.config.startingChips;
+  ctx.events.push({ k: "join", id: p.id });
+  return true;
+}
+
+export function record<E extends Past>(t: { history: E[] }, entry: E) {
+  t.history = [...t.history, entry].slice(-MAX_HISTORY);
+}
+
+/** Someone was removed: if they were the host, somebody else takes over. */
+export function passHost(t: BaseTable, gone: Member) {
+  if (t.hostId === gone.id) t.hostId = effectiveHost({ people: t.people.filter((x) => x !== gone), hostId: null });
+}
+
+export function buyBackIn(t: BaseTable, p: Member) {
+  p.chips += t.config.startingChips;
+  p.bought += t.config.startingChips;
+  p.rebuys = (p.rebuys ?? 0) + 1;
+}
+
+/** One miss while disconnected, or two in a row while here, and we stop waiting for them. */
+export function missed(p: Member, strikes: number) {
+  p.timeouts = strikes;
+  if (!p.connected || strikes >= 2) p.away = "timeout";
+}
+
+/** Copies only the settings this game has, so nothing else a client sends is kept. */
+export function applyConfig<C extends BaseTable["config"]>(t: BaseTable & { config: C }, c: C) {
+  t.config = Object.fromEntries(Object.keys(t.config).map((k) => [k, c[k as keyof C]])) as unknown as C;
+  // Nobody has played yet, so stacks can simply follow the setting.
+  if (t.handNo === 0) for (const p of t.people) if (p.bought) p.chips = p.bought = c.startingChips;
+}
+
+/** Stops the timer and says what it was waiting for, or null if nothing is due yet. */
+export function takeDue<K extends string>(t: { timer: { kind: K; at: number } | null }, now: number): K | null {
+  if (!t.timer || t.timer.at > now) return null;
+  const { kind } = t.timer;
+  t.timer = null;
+  return kind;
+}
+
 export const whole = (n: unknown, lo: number, hi: number): n is number => Number.isInteger(n) && (n as number) >= lo && (n as number) <= hi;
+export const validTimer = (seconds: unknown) => whole(seconds, 5, 300);
