@@ -33,7 +33,7 @@ export interface GameUi {
   /** How many chips you need to play, and how many people. */
   leastChips: number;
   leastPlayers: number;
-  says: { /** What the host does: "Waiting for Ann to …" */ begin: string; tooFew: (host: boolean) => string; noChips: string; nobodyHere: string; next: string };
+  says: { tooFew: (host: boolean) => string; noChips: string; nobodyHere: string; next: string };
   /** Past results, oldest first. */
   history: PastRow[];
   /** Where collected bets go and winnings come from. */

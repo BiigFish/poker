@@ -1,5 +1,8 @@
 /** What the controls below the table have in common, whichever game they are for. */
-import { useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+
+/** Off for the games beside the one you're using: the same key means different things in each. */
+export const KeysOn = createContext(true);
 
 /** Stops a double click from sending twice, but gives the buttons back if the server never answers. */
 export function useOnce<M>(act: (m: M) => void): [boolean, (m: M) => void] {
@@ -18,7 +21,9 @@ export function useOnce<M>(act: (m: M) => void): [boolean, (m: M) => void] {
 
 /** Single-key shortcuts, except while typing or in a dialog. */
 export function useKeys(onKey: (key: string) => void) {
+  const on = useContext(KeysOn);
   useEffect(() => {
+    if (!on) return;
     const listen = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || (e.target as HTMLElement).closest("input, dialog")) return;
       onKey(e.key);

@@ -121,9 +121,13 @@ export function dropped(_t: Table, p: Person) {
   p.connected = false;
 }
 
+/** Chips out of the player's stack that haven't been settled yet. */
+export const atStake = (_t: Table, p: Person) => p.committed;
+export const canRebuy = (t: Table, p: Person) => p.seat !== null && p.chips === 0 && (!p.inHand || !!t.hand?.result);
+
 export function rebuy(t: Table, p: Person, ctx: Ctx) {
   if (p.seat === null) throw new RuleError("Take a seat first.");
-  if (p.chips > 0 || (p.inHand && !t.hand?.result)) throw new RuleError("You can buy back in once you're out of chips.");
+  if (!canRebuy(t, p)) throw new RuleError("You can buy back in once you're out of chips.");
   buyBackIn(t, p);
   scheduleNext(t, ctx);
 }

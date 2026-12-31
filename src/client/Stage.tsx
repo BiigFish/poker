@@ -8,7 +8,7 @@ export const chips = (n: number) => n.toLocaleString("en-US");
 
 export interface Spot { x: number; y: number }
 /** Something thrown onto the table that disappears by itself. */
-export interface Floater { key: number; kind: "sticker" | "react" | "bubble" | "chips"; from?: string; text: string; at: Spot; to?: Spot; tilt?: number; anchor?: string | null; image?: string; typed?: boolean }
+export interface Floater { key: number; /** The table it is on. Without one, it is wherever that person sits. */ game?: Game; kind: "sticker" | "react" | "bubble" | "chips"; from?: string; text: string; at: Spot; to?: Spot; tilt?: number; anchor?: string | null; image?: string; typed?: boolean }
 
 /** Seats on a rounded rectangle. `turn` is how far around it, clockwise from the bottom, from 0 to 1. */
 function ring(turn: number): Spot {

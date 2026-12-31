@@ -28,7 +28,6 @@ export function pokerUi(view: View): GameUi {
     leastChips: 1,
     leastPlayers: 2,
     says: {
-      begin: "deal",
       tooFew: (host) => host ? "Invite a friend or add a bot to play." : "Invite at least one friend to play.",
       noChips: "Waiting for another player with chips.",
       nobodyHere: "The bots will wait until someone is back in the game.",
@@ -173,7 +172,7 @@ function Actions({ view, act }: { view: View; act: (a: Action) => void }) {
       <div className="moves">
         <button type="button" disabled={sent} onClick={() => go({ kind: "fold" })}>Fold<kbd>F</kbd></button>
         <button type="button" disabled={sent} className={legal.canRaise ? "" : "primary"} onClick={() => go(passive)}>
-          {legal.canCheck ? "Check" : `${allIn ? "All in" : "Call"} ${chips(legal.toCall)}`}<kbd>C</kbd>
+          {legal.canCheck ? "Check" : !legal.toCall ? "All in" : `${allIn ? "All in" : "Call"} ${chips(legal.toCall)}`}<kbd>C</kbd>
         </button>
         {legal.canRaise && (
           <button className="primary" disabled={sent || !valid}>

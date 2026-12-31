@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import { INKS, type InkChunk } from "../shared/protocol.ts";
+import { INKS, type Game, type InkChunk } from "../shared/protocol.ts";
 import type { Spot } from "./Stage.tsx";
 
 const LASTS = 7000;
@@ -7,17 +7,17 @@ const FADE = 800;
 /** A longer line carries on as a new one, so no line can grow forever. */
 export const MAX_LINE = 1200;
 
-export interface Line extends Omit<InkChunk, "stroke"> { key: string; fading: boolean }
+export interface Line extends Omit<InkChunk, "stroke"> { key: string; game: Game; fading: boolean }
 
 /** Lines on the table. Each fades a few seconds after its last point. */
 export function useInk() {
   const [lines, setLines] = useState<Line[]>([]);
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
-  const add = useCallback((from: string, { stroke, color, anchor, points }: InkChunk) => {
+  const add = useCallback((from: string, game: Game, { stroke, color, anchor, points }: InkChunk) => {
     const key = `${from}:${stroke}`;
     setLines((all) => {
       const old = all.find((l) => l.key === key);
-      if (!old) return [...all, { key, color, anchor, points, fading: false }];
+      if (!old) return [...all, { key, game, color, anchor, points, fading: false }];
       if (old.points.length >= MAX_LINE * 2) return all;
       return all.map((l) => (l === old ? { ...l, points: [...l.points, ...points], fading: false } : l));
     });

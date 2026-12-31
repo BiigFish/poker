@@ -84,8 +84,8 @@ export function freeSeat(people: Member[], seats: number): number | undefined {
   return Array.from({ length: seats }, (_, i) => i).find((i) => !taken.has(i));
 }
 
-/** Adds someone to the table. The first one in is the host. */
-export function enter(t: BaseTable, p: Member) {
+/** Adds someone to a table or room. The first one in is the host. */
+export function enter(t: Pick<BaseTable, "people" | "hostId">, p: Member) {
   t.people.push(p);
   t.hostId ??= p.id;
 }
@@ -111,7 +111,7 @@ export function record<E extends Past>(t: { history: E[] }, entry: E) {
 }
 
 /** Someone was removed: if they were the host, somebody else takes over. */
-export function passHost(t: BaseTable, gone: Member) {
+export function passHost(t: Pick<BaseTable, "people" | "hostId">, gone: Member) {
   if (t.hostId === gone.id) t.hostId = effectiveHost({ people: t.people.filter((x) => x !== gone), hostId: null });
 }
 
@@ -130,8 +130,6 @@ export function missed(p: Member, strikes: number) {
 /** Copies only the settings this game has, so nothing else a client sends is kept. */
 export function applyConfig<C extends BaseTable["config"]>(t: BaseTable & { config: C }, c: C) {
   t.config = Object.fromEntries(Object.keys(t.config).map((k) => [k, c[k as keyof C]])) as unknown as C;
-  // Nobody has played yet, so stacks can simply follow the setting.
-  if (t.handNo === 0) for (const p of t.people) if (p.bought) p.chips = p.bought = c.startingChips;
 }
 
 /** Stops the timer and says what it was waiting for, or null if nothing is due yet. */

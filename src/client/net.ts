@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ClientMessage, ServerMessage, AnyView } from "../shared/protocol.ts";
+import { GAME_IDS, type ClientMessage, type Game, type RoomView, type ServerMessage } from "../shared/protocol.ts";
 import { seatToken } from "./storage.ts";
 
 export type Status = "connecting" | "open" | "reconnecting" | "gone" | "removed" | "full";
 
-/** Keeps one live connection to the table, rejoining with the same seat after any drop. */
-export function useTable(code: string, name: string | null, onMessage: (m: ServerMessage) => void) {
+/** Keeps one live connection to the room, rejoining with the same seat after any drop. */
+export function useRoom(code: string, name: string | null, onMessage: (m: ServerMessage) => void) {
   const [status, setStatus] = useState<Status>("connecting");
-  const [view, setView] = useState<AnyView | null>(null);
-  /** Local time at which the current turn runs out. */
-  const [deadline, setDeadline] = useState<number | null>(null);
+  const [view, setView] = useState<RoomView | null>(null);
+  /** Local time at which the current turn in each game runs out. */
+  const [deadlines, setDeadlines] = useState<Partial<Record<Game, number | null>>>({});
   const socket = useRef<WebSocket | null>(null);
   const handler = useRef(onMessage);
   handler.current = onMessage;
@@ -39,7 +39,8 @@ export function useTable(code: string, name: string | null, onMessage: (m: Serve
           attempts = 0;
           setStatus("open");
           setView(msg.view);
-          setDeadline(msg.view.turnLeft === null ? null : Date.now() + msg.view.turnLeft);
+          const { games } = msg.view;
+          setDeadlines(Object.fromEntries(GAME_IDS.map((g) => [g, games[g].turnLeft === null ? null : Date.now() + games[g].turnLeft])));
         }
         handler.current(msg);
       };
@@ -77,5 +78,5 @@ export function useTable(code: string, name: string | null, onMessage: (m: Serve
     if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(msg));
   }, []);
 
-  return { status, view, deadline, send };
+  return { status, view, deadlines, send };
 }

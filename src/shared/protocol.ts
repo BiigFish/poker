@@ -6,9 +6,10 @@ import type { HouseConfig } from "./house.ts";
 import { effectiveHost, type GameEvent, type Member, type Past } from "./people.ts";
 import * as R from "./roulette.ts";
 
-/** Chosen when a table is opened; it stays that game. */
+/** Every room has a table for each of these. */
 export const GAMES = { poker: "Poker", blackjack: "Blackjack", roulette: "Roulette" } as const;
 export type Game = keyof typeof GAMES;
+export const GAME_IDS = Object.keys(GAMES) as Game[];
 export type AnyTable = Table | B.Table | R.Table;
 export type AnyConfig = AnyTable["config"];
 export type AnyMove = Action | B.Move | R.Move;
@@ -44,10 +45,11 @@ export interface ChatMessage {
 
 export type ClientMessage =
   | { t: "join"; token: string; name: string }
-  | { t: "act"; seq: number; action: AnyMove }
-  | { t: "sit" | "stand" | "start" | "pause" | "rebuy" | "show" | "muck" | "addBot" | "removeBots" }
-  | { t: "away"; away: boolean }
-  | { t: "settings"; config: AnyConfig }
+  | { t: "act"; game: Game; seq: number; action: AnyMove }
+  | { t: "sit" | "stand" | "start" | "pause"; game: Game }
+  | { t: "rebuy" | "show" | "muck" | "addBot" | "removeBots" }
+  | { t: "away"; game: Game; away: boolean }
+  | { t: "settings"; game: Game; config: AnyConfig }
   | { t: "kick"; id: string }
   | { t: "chat"; text: string }
   | { t: "react"; emoji: string }
@@ -55,8 +57,8 @@ export type ClientMessage =
   | { t: "sound"; sound: string }
   | { t: "unshare"; id: string }
   | { t: "uploads"; on: boolean }
-  | ({ t: "sticker"; sticker: string; x: number; y: number } & Anchored)
-  | ({ t: "draw" } & InkChunk);
+  | ({ t: "sticker"; game: Game; sticker: string; x: number; y: number } & Anchored)
+  | ({ t: "draw"; game: Game } & InkChunk);
 
 /**
  * Everyone sees themselves at the bottom, so anything placed by a seat is stored
@@ -70,11 +72,14 @@ export type SocialEvent =
   | { t: "chat"; message: ChatMessage }
   | { t: "react"; from: string; emoji: string }
   | { t: "sound"; from: string; name: string; sound: string }
-  | ({ t: "sticker"; from: string; sticker: string; x: number; y: number } & Anchored)
-  | ({ t: "draw"; from: string } & InkChunk);
+  | ({ t: "sticker"; game: Game; from: string; sticker: string; x: number; y: number } & Anchored)
+  | ({ t: "draw"; game: Game; from: string } & InkChunk);
+
+/** What just happened, at each table where something did. */
+export type RoomEvents = Partial<Record<Game, GameEvent[]>>;
 
 export type ServerMessage =
-  | { t: "state"; view: AnyView; events: GameEvent[] }
+  | { t: "state"; view: RoomView; events: RoomEvents }
   | { t: "history"; messages: ChatMessage[] }
   | ({ t: "media" } & Media)
   | { t: "error"; message: string }
@@ -88,7 +93,7 @@ export interface MemberView {
   bot: boolean;
   seat: number | null;
   chips: number;
-  /** Lifetime result at this table: chips held or in play, minus chips bought. */
+  /** Chips held or in play at this table, minus chips bought. A room's own list counts every table. */
   net: number;
   /** Times they bought back in. */
   rebuys: number;
@@ -114,6 +119,25 @@ export interface TableView {
 }
 
 export type AnyView = View | BlackjackView | RouletteView;
+
+/** Someone in the room, whatever they play. */
+export interface RoomPerson extends Pick<MemberView, "id" | "name" | "bot" | "chips" | "net" | "rebuys" | "connected"> {
+  /** The games they have a seat in. */
+  playing: Game[];
+}
+
+export interface RoomView {
+  code: string;
+  you: string;
+  hostId: string | null;
+  startingChips: number;
+  people: RoomPerson[];
+  /** You may buy back in: too few chips to play, and none still in play anywhere. */
+  canRebuy: boolean;
+  /** Games you may start or resume. */
+  canStart: Game[];
+  games: { poker: View; blackjack: BlackjackView; roulette: RouletteView };
+}
 
 export interface PersonView extends MemberView {
   /** null entries are face-down cards. */
@@ -247,7 +271,7 @@ function rouletteView(t: R.Table, viewerId: string, now: number): RouletteView {
   const viewer = t.people.find((p) => p.id === viewerId);
   const betting = t.timer?.kind === "bets";
   return {
-    ...tableView(t, viewerId), game: "roulette", config: t.config, 
+    ...tableView(t, viewerId), game: "roulette", config: t.config,
     history: t.history.map(({ no, pocket, players }) => ({ no, pocket, won: players.find((p) => p.id === viewerId)?.won ?? null })),
     people: t.people.filter((p) => !p.removed || R.inRound(t, p)).map((p) => ({
       ...memberView(p, R.atStake(t, p)), bet: p.bet, bets: p.bets, ready: p.ready, won: p.won, lastAction: p.lastAction,

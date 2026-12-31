@@ -180,10 +180,12 @@ export function houseGame<P extends HousePlayer, C extends Ctx>(rules: HouseRule
 
   /** Time is up: whoever hasn't bet enough sits this one out. */
   function betsDue(t: T, ctx: C) {
-    for (const p of eligible(t)) {
+    const players = eligible(t);
+    for (const p of t.people) {
       if (rules.covered(t, p)) continue;
-      takeBack(p);
-      missed(p, p.timeouts + 1);
+      // Their chips may have gone to another game since: too small a bet still comes back.
+      if (p.bet > 0) takeBack(p);
+      if (players.includes(p)) missed(p, p.timeouts + 1);
     }
     if (t.people.some((p) => p.bet > 0)) return rules.play(t, ctx);
     closeBets(t);
