@@ -26,6 +26,17 @@ Read [README.md](README.md) first: it covers the code layout and house rules. Th
 - Each player sees themselves at the bottom. Anything placed near a seat is stored relative to that seat (`Anchored`).
 - Bots only play while a person with chips is in the game. Otherwise an open tab could use up Cloudflare's free daily allowance.
 
+## Known and accepted
+
+Found in review and left as they are by the owner. Don't report them again, and fix them only when asked.
+
+- A blind can put a player all in while they still have open bets in another game, which they can then take back (`startHand` in `engine.ts`).
+- When roulette spins early, a bet under the minimum is played if its owner's other chips have gone to another game (`checkBets` in `house.ts`).
+- A player with no chips in the current poker hand can buy back in through blackjack or roulette while still playing it (`rebuyAt` in `room.ts`).
+- When space shrinks, the game opened longest ago is minimized, even if it is the one in use (`visible` in `Room.tsx`).
+- Switching games in Settings drops unsaved edits (`Settings.tsx`).
+- While the host is offline, someone who is only watching can become host ahead of seated players (`hostOf` in `room.ts`).
+
 ## Traps
 
 - `useEffect(() => something())` returns that value to React as cleanup. `scrollIntoView` returns a promise in newer browsers, which crashed the whole page. Use braces.
