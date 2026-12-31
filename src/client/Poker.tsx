@@ -3,28 +3,38 @@ import { evaluate } from "../shared/cards.ts";
 import type { Action } from "../shared/engine.ts";
 import type { PersonView, View } from "../shared/protocol.ts";
 import { Amount, inRange, Presets, useKeys, useOnce } from "./controls.tsx";
+import { Stack } from "./Chips.tsx";
 import { pokerHeadline } from "./cues.ts";
 import type { GameUi } from "./games.tsx";
 import { everyone } from "./History.tsx";
 import { PlayingCard } from "./PlayingCard.tsx";
 import { Announce, betSpot, Burst, chips, Clock, isSide, Plate, POT, Progress, seatPlace, seatSpots, Wager, type Spot } from "./Stage.tsx";
 
+/** Your best hand so far, in words. */
+function strengthOf({ hand, people, you }: View): string | null {
+  const me = people.find((p) => p.id === you);
+  if (!hand || !me?.cards[0] || me.folded) return null;
+  if (hand.result) return hand.result.hands[you]?.label ?? null;
+  return hand.board.length >= 3 ? evaluate([...(me.cards as string[]), ...hand.board]).label : null;
+}
+
 export function pokerUi(view: View): GameUi {
   const { hand } = view;
   const me = view.people.find((p) => p.id === view.you);
-  const strength = me?.cards[0] && !me.folded && hand && hand.board.length >= 3 && !hand.result
-    ? evaluate([...(me.cards as string[]), ...hand.board]).label : null;
+  const playing = me?.inHand && !me.folded && !me.allIn && !hand?.result;
+  const turn = view.people.find((p) => p.id === hand?.turn);
   return {
     word: "hand",
-    limits: `${chips(view.config.smallBlind)}/${chips(view.config.bigBlind)}`,
+    limits: `Blinds ${chips(view.config.smallBlind)}/${chips(view.config.bigBlind)}`,
     onTable: !!hand,
     underway: !!hand && !hand.result,
     deciding: !!view.legal,
     awaited: !!view.legal,
     broke: !!me && me.chips === 0 && (!me.inHand || !!hand?.result),
-    strength,
+    idle: turn ? `Waiting for ${turn.name}` : null,
     canShow: view.canShow,
-    leaveWarning: me?.inHand && !me.folded && !me.allIn && !hand?.result ? "Leave the table? This folds your hand." : null,
+    leaveWarning: playing ? "Leave the table? This folds your hand." : null,
+    standWarning: playing ? "Leave your seat? This folds your hand." : null,
     leastChips: 1,
     leastPlayers: 2,
     says: {
@@ -46,13 +56,15 @@ function PokerTable({ view, deadline, lobby }: { view: View; deadline: number | 
   const { hand } = view;
   const best = new Set(hand?.result?.winners.flatMap((w) => hand.result!.hands[w.id]?.best ?? []));
   const showdown = !!hand?.result?.showdown;
+  // Someone sits level with the board, so it has to fit between the seats.
+  const tight = [...spots.values()].some((s) => Math.abs(s.y - 45) < 18);
   return (
     <>
       {hand && (
         <div className="center">
-          <div className="pot">Pot <b>{chips(hand.pot)}</b></div>
+          <div className="pot"><Stack amount={hand.pot} most={5} /><span>Pot <b>{chips(hand.pot)}</b></span></div>
           <Announce headline={pokerHeadline(view)} />
-          <div className="board">
+          <div className={`board${tight ? " tight" : ""}`}>
             {Array.from({ length: 5 }, (_, i) => {
               const c = hand.board[i];
               return c ? (
@@ -78,8 +90,8 @@ function PokerTable({ view, deadline, lobby }: { view: View; deadline: number | 
           />
         );
       })}
-      {view.people.filter((p) => p.bet > 0 && spots.has(p.id) && !isSide(spots.get(p.id)!)).map((p) => (
-        <Wager key={p.id} at={betSpot(spots.get(p.id)!, view.game)}>{chips(p.bet)}</Wager>
+      {view.people.filter((p) => p.bet > 0 && p.id !== view.you && spots.has(p.id) && !isSide(spots.get(p.id)!)).map((p) => (
+        <Wager key={p.id} at={betSpot(spots.get(p.id)!, view.game)} bets={[p.bet]} />
       ))}
     </>
   );
@@ -93,6 +105,7 @@ function Seat({ p, view, spots, order, best, deadline }: {
   const result = view.hand?.result;
   const won = result?.winners.find((w) => w.id === p.id);
   const label = result?.hands[p.id]?.label;
+  const strength = you && strengthOf(view);
   const broke = p.chips === 0 && !p.inHand;
   const status = won ? `+${chips(won.amount)}`
     : !p.connected ? "Offline"
@@ -105,7 +118,7 @@ function Seat({ p, view, spots, order, best, deadline }: {
   const from = { "--dx": `${50 - spot.x}cqw`, "--dy": `${50 - spot.y}cqh` } as CSSProperties;
   return (
     <div
-      className={["seat", you && "you", p.folded && "folded", p.shown && "shown", p.mucked && "mucked", deadline && "turn", won && "won", !p.inHand && "idle", spot.y < 30 && "top", Math.abs(spot.x - 50) < 1 && "mid", spots.size > 6 && "crowded"].filter(Boolean).join(" ")}
+      className={["seat", you && "you", p.folded && "folded", p.shown && "shown", p.mucked && "mucked", deadline && "turn", won && "won", !p.inHand && "idle", spot.y < 30 && "top", Math.abs(spot.x - 50) < 1 && "mid"].filter(Boolean).join(" ")}
       style={seatPlace(p.id, spots)}
     >
       {won && <Burst />}
@@ -117,15 +130,21 @@ function Seat({ p, view, spots, order, best, deadline }: {
             style={{ animationDelay: `${(i * view.people.length + order) * 45}ms` }}
           />
         ))}
+        {you && (
+          <div className="above">
+            {strength && <span className="strength">{strength}</span>}
+            {p.bet > 0 && <Wager bets={[p.bet]} />}
+          </div>
+        )}
       </div>
       <Plate
         p={p} dealer={view.dealer === p.id}
         clock={deadline !== null && <Clock key={view.seq} deadline={deadline} total={view.config.turnSeconds * 1000} mine={you} />}
       />
       <div className="notes">
-      {p.bet > 0 && isSide(spot) && <Wager>{chips(p.bet)}</Wager>}
+      {p.bet > 0 && !you && isSide(spot) && <Wager bets={[p.bet]} />}
       {status && <span className={`status${won ? " good" : p.lastAction === "All in" ? " hot" : ""}`}>{status}</span>}
-      {label && !p.folded && <span className="handname">{label}</span>}
+      {label && !you && !p.folded && <span className="handname">{label}</span>}
       </div>
     </div>
   );

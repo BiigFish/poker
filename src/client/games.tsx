@@ -24,12 +24,14 @@ export interface GameUi {
   awaited: boolean;
   /** You may buy back in. */
   broke: boolean;
-  /** Your best hand so far, in words. */
-  strength: string | null;
+  /** What the table is doing while you have nothing to decide. */
+  idle: string | null;
   /** You may show or muck your cards. */
   canShow: boolean;
   /** Asked before leaving, if that costs you something. */
   leaveWarning: string | null;
+  /** The same for giving up only your seat. */
+  standWarning: string | null;
   /** How many chips you need to play, and how many people. */
   leastChips: number;
   leastPlayers: number;
@@ -42,7 +44,7 @@ export interface GameUi {
   paysIn: (before: AnyView) => string[];
   // Plain functions rather than components: they are made anew for every view, and would remount each time.
   table: (props: { deadline: number | null; lobby: ReactNode; act: (m: AnyMove) => void }) => ReactNode;
-  controls: (props: { act: (m: AnyMove) => void; sitOut: () => void }) => ReactNode;
+  controls: (props: { act: (m: AnyMove) => void }) => ReactNode;
 }
 
 export function uiFor(view: AnyView): GameUi {

@@ -1,17 +1,19 @@
-import { useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { useContext, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { colorOf, SPIN_PAUSE, SPOTS, WHEEL, type BetSpot, type Move, type Pocket } from "../shared/roulette.ts";
 import type { RoulettePlayerView, RouletteView } from "../shared/protocol.ts";
-import { ChipsInput, inRange, Presets, useKeys } from "./controls.tsx";
+import { ChipsInput, inRange, useKeys } from "./controls.tsx";
+import { Stack, Token } from "./Chips.tsx";
 import { houseHeadline } from "./cues.ts";
 import type { GameUi } from "./games.tsx";
 import { houseStatus, houseUi } from "./house.ts";
-import { Announce, Burst, chips, Clock, Plate, Progress, seatPlace, seatSpots, Wager } from "./Stage.tsx";
+import { Announce, Burst, chips, Clock, Plate, Progress, seatPlace, seatSpots, TableShape, Wager } from "./Stage.tsx";
 
 export function rouletteUi(view: RouletteView): GameUi {
   const me = view.people.find((p) => p.id === view.you);
   return {
     ...houseUi(view),
     deciding: !!view.options,
+    idle: view.round?.phase === "spin" && me?.bet ? `Your bets are in: ${chips(me.bet)}` : null,
     awaited: !!view.options && !me?.ready,
     leaveWarning: view.round?.phase === "spin" && me?.bet ? "Leave the table? Your bets stay in until the ball lands." : null,
     // Red to the left, black to the right and zeros between, like the boards beside real wheels.
@@ -42,28 +44,35 @@ const useHeld = (view: RouletteView) => useSyncExternalStore(watch, () => held) 
 
 const CHIPS = [1, 5, 25, 100, 500, 1000, 5000, 25_000, 100_000, 500_000];
 /** The table's minimum, then a few common chips above it. */
-const chipSizes = (min: number, max: number) => [min, ...CHIPS.filter((n) => n > min && n <= max)].slice(0, 4);
-const short = (n: number) => n < 1000 ? String(n) : n < 1_000_000 ? `${Math.floor(n / 100) / 10}k` : `${Math.floor(n / 100_000) / 10}m`;
+const chipSizes = (min: number, max: number) => [min, ...CHIPS.filter((n) => n > min && n <= max)].slice(0, 5);
 
 // ---------------------------------------------------------------- the table
 
 function RouletteTable({ view, deadline, lobby, act }: {
   view: RouletteView; deadline: number | null; lobby: ReactNode; act: (m: Move) => void;
 }) {
-  const spots = seatSpots(view);
+  const shape = useContext(TableShape);
+  const spots = seatSpots(view, shape);
   const phase = view.round?.phase;
   const { pocket } = view;
+  const mine = view.people.find((p) => p.id === view.you)?.bets ?? {};
+  // Without room for both, the wheel takes the layout's place while it turns, so it never covers anyone's bets.
+  const swap = shape !== "roomy";
   return (
     <>
       {view.round && (
-        <div className={`roulette${phase === "spin" ? " spinning" : ""}`}>
-          <div className="wheel-row">
-            <Wheel key={view.handNo} pocket={pocket} left={phase === "spin" ? view.pause?.left ?? null : null} />
+        <div className={`roulette${spots.size < 2 ? " alone" : ""}`}>
+          {(!swap || phase === "spin") && (
+            <div className="wheel-side">
+              <Wheel key={view.handNo} pocket={pocket} left={phase === "spin" ? view.pause?.left ?? null : null} />
+              {swap && <MyBets bets={mine} />}
+            </div>
+          )}
+          <div className="wheel-info">
             <div className="prompt" role="status">
               {phase === "bets" ? (
                 <>
                   <b>Place your bets</b>
-                  {pocket !== null && <span className="hint">Last: <Name pocket={pocket} /></span>}
                   {deadline !== null && (
                     <Clock key={view.seq} deadline={deadline} total={view.config.betSeconds * 1000} mine={!!view.options && !view.people.find((p) => p.id === view.you)?.ready} />
                   )}
@@ -76,8 +85,9 @@ function RouletteTable({ view, deadline, lobby, act }: {
                 </>
               )}
             </div>
+            {phase !== "done" && <Past history={view.history} />}
           </div>
-          <Layout view={view} act={act} />
+          {(!swap || phase !== "spin") && <Layout view={view} act={act} />}
         </div>
       )}
       {lobby && <div className="center lobby">{lobby}</div>}
@@ -88,14 +98,15 @@ function RouletteTable({ view, deadline, lobby, act }: {
         const status = houseStatus(p, view, p.bet > 0) ?? p.lastAction;
         return (
           <div
-            key={id} style={seatPlace(id, spots)}
-            className={["seat", you && "you mid", won && "won", !p.bet && "idle"].filter(Boolean).join(" ")}
+            key={id} data-seat={id} style={{ ...seatPlace(id, spots), "--others": spots.size - 1 } as CSSProperties}
+            className={["seat", you ? "you mid" : "listed", !you && spots.size > 4 && "pair", won && "won", !p.bet && "idle"].filter(Boolean).join(" ")}
           >
             {won && <Burst />}
             <Plate p={p} clock={null} />
             <div className="notes">
-              {p.bet > 0 && p.won === null && <Wager>{chips(p.bet)}</Wager>}
-              {status && <span className={`status${won ? " good" : ""}`}>{status}</span>}
+              {p.bet > 0 && p.won === null && <Wager bets={[p.bet]} />}
+              {status === "Ready" && !you ? <span className="status" role="img" aria-label="Ready" title="Ready">✓</span>
+                : status && <span className={`status${won ? " good" : ""}`}>{status}</span>}
             </div>
           </div>
         );
@@ -108,6 +119,32 @@ const Name = ({ pocket }: { pocket: Pocket }) => {
   const color = colorOf(pocket);
   return <span className={color === "red" ? "red" : ""}>{pocket}{color && ` ${color}`}</span>;
 };
+
+/** The last few numbers, newest first. */
+function Past({ history }: { history: RouletteView["history"] }) {
+  if (!history.length) return null;
+  return (
+    <ol className="past" aria-label="Last numbers, newest first">
+      {history.slice(-5).reverse().map(({ no, pocket }) => <li key={no} className={`past-pocket ${colorOf(pocket) ?? "zero"}`}>{pocket}</li>)}
+    </ol>
+  );
+}
+
+const LISTED = 4;
+
+/** Your bets in words, for while the layout is out of sight. */
+function MyBets({ bets }: { bets: Record<string, number> }) {
+  const all = Object.entries(bets).sort((a, b) => b[1] - a[1]);
+  if (!all.length) return null;
+  return (
+    <ul className="my-bets" aria-label="Your bets">
+      {all.slice(0, LISTED).map(([id, amount]) => (
+        <li key={id}><span><b>{SPOTS[id]!.label}</b> <span className="hint">pays {SPOTS[id]!.pays} to 1</span></span><Stack amount={amount} most={1} /><b>{chips(amount)}</b></li>
+      ))}
+      {all.length > LISTED && <li className="hint">and {all.length - LISTED} more</li>}
+    </ul>
+  );
+}
 
 // ---------------------------------------------------------------- the wheel
 
@@ -201,20 +238,20 @@ function Layout({ view, act }: { view: RouletteView; act: (m: Move) => void }) {
         const mine = betOn(view.people.filter((p) => p.id === view.you), id);
         const others = view.people.filter((p) => p.id !== view.you && p.bets[id]);
         const wins = landed !== null && spot.covers.includes(landed);
-        const color = id === "red" || (spot.kind === "straight" && colorOf(id) === "red") ? "red" : "";
+        const color = spot.kind === "straight" ? colorOf(id) ?? "zero" : id === "red" || id === "black" ? id : "";
         const about = `${spot.label}, pays ${spot.pays} to 1`;
         const down = [mine && `You: ${chips(mine)}`, ...others.map((p) => `${p.name}: ${chips(p.bets[id]!)}`)].filter(Boolean);
         return (
           <button
             key={id} type="button" disabled={!open} title={[about, ...down].join("\n")} aria-label={[about, ...down].join(", ")}
-            className={["spot", isCell(spot) ? "cell" : "line", spot.kind === "outside" && "outside", place.w > 1 && "long", color, wins && isCell(spot) && "hit", wins && "paid", id === landed && "pocket", spot.kind === "straight" && pointed.includes(id) && "lit", landed !== null && !wins && "lost"].filter(Boolean).join(" ")}
+            className={["spot", isCell(spot) ? "cell" : "line", spot.kind === "outside" && "outside", place.w > 1 && "long", color, mine + others.length > 0 && "taken", wins && isCell(spot) && "hit", wins && "paid", id === landed && "pocket", spot.kind === "straight" && pointed.includes(id) && "lit", landed !== null && !wins && "lost"].filter(Boolean).join(" ")}
             style={{ "--a": place.a, "--b": place.b, "--w": place.w, "--h": place.h } as CSSProperties}
             onPointerEnter={(e) => e.pointerType === "mouse" && setOver(id)} onFocus={() => setOver(id)} onBlur={() => setOver(null)}
             onClick={() => act({ kind: "place", spot: id, amount: chip })}
           >
             {isCell(spot) && <span className="label">{text(id, spot)}</span>}
-            {others.length > 0 && <span className={`chip theirs${mine ? " behind" : ""}`}>{short(betOn(others, id))}</span>}
-            {mine > 0 && <span className="chip">{short(mine)}</span>}
+            {others.length > 0 && <span className={`chip${mine ? " behind" : ""}`}><Token amount={betOn(others, id)} theirs /></span>}
+            {mine > 0 && <span className="chip"><Token amount={mine} /></span>}
           </button>
         );
       })}
@@ -228,7 +265,7 @@ const betOn = (people: RoulettePlayerView[], id: string) => people.reduce((sum, 
 
 const BUTTONS = [["undo", "Undo", "u"], ["clear", "Clear", "c"], ["repeat", "Repeat", "r"], ["done", "Done", "d"]] as const;
 
-function RouletteActions({ view, act, sitOut }: { view: RouletteView; act: (m: Move) => void; sitOut: () => void }) {
+function RouletteActions({ view, act }: { view: RouletteView; act: (m: Move) => void }) {
   const value = useHeld(view);
   const can = view.options!;
   const { minBet, maxBet } = view.config;
@@ -239,12 +276,14 @@ function RouletteActions({ view, act, sitOut }: { view: RouletteView; act: (m: M
   return (
     <div className="actions">
       <div className="sizing chip-size">
-        <span className="hint">Chip</span>
-        <Presets options={chipSizes(minBet, maxBet).map((n) => [short(n), () => setHeld(String(n)), value === String(n)])} />
+        <div className="tray" role="group" aria-label="Chip">
+          {chipSizes(minBet, maxBet).map((n) => (
+            <button key={n} type="button" aria-label={chips(n)} aria-pressed={value === String(n)} onClick={() => setHeld(String(n))}><Token amount={n} /></button>
+          ))}
+        </div>
         <ChipsInput label="Chip size, exact" value={value} setValue={setHeld} valid={inRange(value, 1, maxBet)} />
       </div>
       <div className="moves">
-        <button type="button" onClick={sitOut}>Sit out</button>
         {BUTTONS.map(([kind, label, key]) => (
           <button key={kind} type="button" className={kind === "done" ? "primary" : ""} disabled={!can[kind]} onClick={() => act({ kind })}>
             {label}<kbd>{key.toUpperCase()}</kbd>

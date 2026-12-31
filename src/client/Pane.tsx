@@ -4,17 +4,17 @@ import { MAX_SEATS } from "../shared/engine.ts";
 import { GAMES, type AnyMove, type AnyView, type ClientMessage, type InkChunk, type RoomView } from "../shared/protocol.ts";
 import { KeysOn } from "./controls.tsx";
 import { uiFor } from "./games.tsx";
-import { Pens, type Line } from "./Ink.tsx";
+import type { Line } from "./Ink.tsx";
 import { chips, Stage, type Floater } from "./Stage.tsx";
 
-export function Pane({ room, view, deadline, active, head, onActive, onMinimize, floaters, armed, onPlace, lines, onInk, pen, setPen, send, copy }: {
+export function Pane({ room, view, deadline, active, shared, onActive, onMinimize, floaters, armed, onPlace, lines, onInk, pen, send, copy }: {
   room: RoomView;
   view: AnyView;
   deadline: number | null;
   /** The one that keyboard shortcuts go to. */
   active: boolean;
-  /** Shown beside others, so it needs its own title. */
-  head: boolean;
+  /** There is room for others beside it, so it can be minimized. */
+  shared: boolean;
   onActive: () => void;
   onMinimize: () => void;
   floaters: Floater[];
@@ -23,7 +23,6 @@ export function Pane({ room, view, deadline, active, head, onActive, onMinimize,
   lines: Line[];
   onInk: (chunk: InkChunk) => void;
   pen: string | null;
-  setPen: (color: string | null) => void;
   send: (m: ClientMessage) => void;
   copy: () => void;
 }) {
@@ -58,22 +57,27 @@ export function Pane({ room, view, deadline, active, head, onActive, onMinimize,
   return (
     <KeysOn value={active}>
       <section className={`pane${active ? " active" : ""}`} aria-label={GAMES[game]} onPointerDownCapture={onActive} onFocusCapture={onActive}>
-        {head && (
-          <div className="pane-head">
-            <b>{GAMES[game]}</b>
-            <span className="hint">{ui.limits}</span>
-            <span className="spacer" />
-            {isHost && view.running && <button className="small" onClick={() => send({ t: "pause", game })}>Pause</button>}
-            <button className="small" aria-label={`Minimize ${GAMES[game]}`} title="Minimize. You keep your seat." onClick={onMinimize}>–</button>
-          </div>
-        )}
+        <div className="pane-head">
+          <b>{GAMES[game]}</b>
+          <span className="limits">{ui.limits}</span>
+          {me.seat !== null && !me.standing && (
+            <>
+              {!me.away ? <button className="plain" onClick={() => send({ t: "away", game, away: true })}>Sit out</button>
+                // Otherwise the button is below the table.
+                : ui.deciding && <button className="plain" onClick={() => send({ t: "away", game, away: false })}>I'm back</button>}
+              <button className="plain" onClick={() => (!ui.standWarning || confirm(ui.standWarning)) && send({ t: "stand", game })}>Leave seat</button>
+            </>
+          )}
+          {isHost && view.running && <button className="plain" onClick={() => send({ t: "pause", game })}>Pause</button>}
+          {shared && <button className="plain" aria-label={`Minimize ${GAMES[game]}`} title="Minimize. You keep your seat." onClick={onMinimize}>–</button>}
+        </div>
         <Stage view={view} floaters={floaters} armed={armed} lines={lines} pen={pen} onInk={onInk} onPlace={onPlace}>
           {ui.table({ deadline, lobby: !ui.onTable && lobby, act })}
         </Stage>
 
         <footer>
           {/* Mounted fresh for every decision, so amounts always start over. */}
-          {ui.deciding ? <Fragment key={view.seq}>{ui.controls({ act, sitOut: () => send({ t: "away", game, away: true }) })}</Fragment> : (
+          {ui.deciding ? <Fragment key={view.seq}>{ui.controls({ act })}</Fragment> : (
             <div className="standby">
               {ui.canShow && (
                 <>
@@ -89,20 +93,9 @@ export function Pane({ room, view, deadline, active, head, onActive, onMinimize,
                 <><span>{me.chips ? "You can't cover the minimum bet." : "You're out of chips."}</span><button className="primary" onClick={() => send({ t: "rebuy" })}>Buy back in for {chips(room.startingChips)}</button></>
               ) : me.away ? (
                 <><span>You're sitting out.</span><button className="primary" onClick={() => send({ t: "away", game, away: false })}>I'm back</button></>
-              ) : !ui.canShow && (
-                <>
-                  {ui.broke && <span>Your chips are in play in another game.</span>}
-                  <button onClick={() => send({ t: "away", game, away: true })}>Sit out</button>
-                  <button onClick={() => send({ t: "stand", game })}>Leave seat</button>
-                </>
-              )}
+              ) : !ui.canShow && (ui.broke ? <span>Your chips are in play in another game.</span> : ui.idle && <span className="hint">{ui.idle}</span>)}
             </div>
           )}
-          <div className={`extras${pen ? " drawing" : ""}`}>
-            {ui.awaited && <b className="your-turn">Your turn</b>}
-            {ui.strength && <span className="strength">{ui.strength}</span>}
-            <Pens pen={pen} setPen={setPen} />
-          </div>
         </footer>
       </section>
     </KeysOn>

@@ -33,13 +33,16 @@ export function useInk() {
   return { lines, add };
 }
 
-export function Ink({ lines, spots }: { lines: Line[]; spots: Map<string, Spot> }) {
+/** `at` says where a point of a line goes, in percent, or null if what it belongs to isn't here. */
+export function Ink({ lines, at: spotOf }: { lines: Line[]; at: (anchor: string | null, point: Spot) => Spot | null }) {
   return (
     <svg className="ink" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
       {lines.map((l) => {
-        const origin = l.anchor === null ? { x: 0, y: 0 } : spots.get(l.anchor);
-        if (!origin) return null;
-        const at = (i: number) => `${(origin.x + l.points[i]!).toFixed(2)} ${(origin.y + l.points[i + 1]!).toFixed(2)}`;
+        if (!spotOf(l.anchor, { x: 0, y: 0 })) return null;
+        const at = (i: number) => {
+          const { x, y } = spotOf(l.anchor, { x: l.points[i]!, y: l.points[i + 1]! })!;
+          return `${x.toFixed(2)} ${y.toFixed(2)}`;
+        };
         let d = `M${at(0)}L${at(0)}`; // The zero-length start makes a single tap a dot.
         for (let i = 2; i < l.points.length; i += 2) d += `L${at(i)}`;
         return <path key={l.key} className={l.fading ? "fading" : ""} d={d} stroke={l.color} />;
@@ -51,13 +54,12 @@ export function Ink({ lines, spots }: { lines: Line[]; spots: Map<string, Spot> 
 const NAMES = ["Red", "Blue", "Green", "Yellow"];
 
 export function Pens({ pen, setPen }: { pen: string | null; setPen: (color: string | null) => void }) {
-  if (!pen) return <button className="small" onClick={() => setPen(INKS[0]!)}>Draw</button>;
   return (
-    <span className="pens" role="group" aria-label="Pen color">
+    <div className="pens" role="group" aria-label="Pen color">
       {INKS.map((c, i) => (
-        <button key={c} className="swatch" aria-label={NAMES[i]} aria-pressed={pen === c} style={{ background: c }} onClick={() => setPen(c)} />
+        <button key={c} className="swatch" aria-label={`${NAMES[i]} pen`} aria-pressed={pen === c} style={{ background: c }} onClick={() => setPen(pen === c ? null : c)} />
       ))}
-      <button className="small" onClick={() => setPen(null)}>Stop drawing</button>
-    </span>
+      {pen && <button onClick={() => setPen(null)}>Stop</button>}
+    </div>
   );
 }

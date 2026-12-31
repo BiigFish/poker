@@ -7,7 +7,9 @@ Read [README.md](README.md) first: it covers the code layout and house rules. Th
 - Casual No-Limit Hold'em, blackjack and roulette with play money, for friends. A room holds all of them at once, and each player has one pile of chips for every game. More game types may come later.
 - Invite link and nickname only: no logins, no external database. Everything is hosted on Cloudflare.
 - Desktop first, but phones must stay usable.
-- Minimal monochrome look with red suits. New looks may come later, so colors stay in the variables at the top of `styles.css`.
+- Minimal monochrome look with red suits, colored chips and a real roulette layout. New looks may come later, so colors stay in the variables at the top of `styles.css`.
+- Emoji reactions appear only in the Chat tab. Emoji stickers stay, in the Draw tab.
+- The roulette wheel never covers the layout, and roulette has no round table.
 - Games sit side by side when there is room, and otherwise wait in tabs that show your turn and results. The right-hand panel is shared.
 - Someone the host removes can rejoin with the link. This is intended.
 - Bots play at random on purpose and never look at any cards. Blackjack and roulette have no bots, on purpose.
@@ -22,8 +24,9 @@ Read [README.md](README.md) first: it covers the code layout and house rules. Th
 - Tokens are kept only in the room's own list of people, never at the tables.
 - The rules in `src/shared/` (`engine.ts`, `blackjack.ts`, `roulette.ts`, `house.ts`, `room.ts`) stay pure: no network, storage or clock. Waiting is always `table.timer`.
 - Stickers lie beneath cards, chips and names. Anything that can sit above a sticker needs a solid background, not transparency.
-- Drawings go on top but stay see-through, so text under them is readable.
-- Each player sees themselves at the bottom. Anything placed near a seat is stored relative to that seat (`Anchored`).
+- Drawings go on top but stay see-through, so text under them is readable. They must also show on the black roulette squares, so no `mix-blend-mode: multiply`.
+- Seat positions depend on the table's shape for roulette: use `seatSpots(view, shape)` with `TableShape`, and match the bands in `styles.css`.
+- Each player sees themselves at the bottom. Anything placed near a seat is stored relative to that seat (`Anchored`). At roulette, anything on the layout is stored relative to the layout instead (`ON_LAYOUT`), because it lies close to the seats and is turned on phones.
 - Bots only play while a person with chips is in the game. Otherwise an open tab could use up Cloudflare's free daily allowance.
 
 ## Known and accepted

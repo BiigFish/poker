@@ -63,8 +63,14 @@ export type ClientMessage =
 /**
  * Everyone sees themselves at the bottom, so anything placed by a seat is stored
  * as an offset from that seat. Without an anchor, positions are percent of the table.
+ * On the roulette layout they are percent of the layout: x along the numbers, y across them from 3 to 1.
  */
 export interface Anchored { anchor: string | null }
+/** Used as an anchor in place of a person's id. */
+export const ON_LAYOUT = "layout";
+/** What a player may anchor to: the roulette layout, or somebody's seat. Anything else counts as no anchor. */
+export const anchorOf = (game: Game, people: { id: string; seat: number | null }[], anchor: unknown): string | null =>
+  (game === "roulette" && anchor === ON_LAYOUT) || people.some((p) => p.id === anchor && p.seat !== null) ? anchor as string : null;
 /** The next few points of a line. Chunks with the same stroke number join up. */
 export interface InkChunk extends Anchored { stroke: number; color: string; points: number[] }
 

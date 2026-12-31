@@ -14,9 +14,11 @@ To try poker alone, open a room, take a seat at poker and press **Add bot**. Bla
 ## Rooms
 
 - Everyone in a room gets one pile of chips, used in every game. Chips bet in one game can't be used in another until they come back.
-- Games open side by side when there is width for them, up to three. The rest wait in the tabs at the top, which show when it's your turn and how you did. Minimizing a game keeps your seat, and its clock keeps running.
+- Games open side by side when there is width for them, up to three. The rest wait in the tabs in the top bar, which show when it's your turn and how you did. Minimizing a game keeps your seat, and its clock keeps running.
 - Keyboard shortcuts go to the game you last clicked, marked by a dark line above it.
-- The panel at the right (chat, stickers, sounds, players, history) is shared by all games.
+- **Sit out**, **Leave seat** and **Pause** are in each game's title bar. Leaving your seat during a poker hand folds it, so it asks first.
+- The panel at the right (chat with reactions, drawing and stickers, sounds, players, history) is shared by all games. Muting is in **Settings**.
+- Chips are colored by value and stack up with the amount. From 5,000 they become plaques, the rectangular chips casinos use.
 - Anyone seated at a game can start it. Only the host can pause it, resume it after that, or change settings. Starting chips are the same for the whole room.
 
 ## How it fits together
@@ -32,7 +34,7 @@ To try poker alone, open a room, take a seat at poker and press **Add bot**. Bla
 - `src/shared/cards.ts`: deck, shuffle, hand ranking.
 - `src/shared/protocol.ts`: messages, and `viewFor`, which decides what each player may see. Hidden cards never reach other browsers.
 - `src/worker/index.ts`: one Cloudflare Durable Object per room. It owns the decks and the clock, and checks every action.
-- `src/client/`: React UI. `Room.tsx` holds the room, `Tabs.tsx` its games, and `Pane.tsx` and `Stage.tsx` serve every game. `Poker.tsx`, `Blackjack.tsx` and `Roulette.tsx` each hold one game's table and controls, and answer what the room asks about it (`GameUi` in `games.tsx`). `controls.tsx` and `house.ts` hold what they share, and `quips.ts` what the blackjack dealer says. Stickers lie beneath cards and chips; drawings (`Ink.tsx`) go over everything, are see-through, and fade. Colors are variables at the top of `styles.css`; `cues.ts` decides which sounds each player hears and how a result is announced; `sound.ts` plays the recorded cards and chips in `sounds/` and synthesizes the rest.
+- `src/client/`: React UI. `Room.tsx` holds the room, `Tabs.tsx` its games, and `Pane.tsx` and `Stage.tsx` serve every game. `Poker.tsx`, `Blackjack.tsx` and `Roulette.tsx` each hold one game's table and controls, and answer what the room asks about it (`GameUi` in `games.tsx`). `Chips.tsx` draws chips, and `Slider.tsx` is the row of choices with a sliding highlight. Where the roulette wheel and layout don't both fit, they take turns (`Shape` in `Stage.tsx`). `controls.tsx` and `house.ts` hold what they share, and `quips.ts` what the blackjack dealer says. Stickers lie beneath cards and chips; drawings (`Ink.tsx`) go over everything, are see-through, and fade. Colors are variables at the top of `styles.css`; `cues.ts` decides which sounds each player hears and how a result is announced; `sound.ts` plays the recorded cards and chips in `sounds/` and synthesizes the rest.
 
 To add a game: write its rules, list it in `GAMES` (`protocol.ts`), and the type checker points out everywhere else it is needed.
 
@@ -76,6 +78,8 @@ A minus and a count beside your name (−1, −2, …) show everyone how many ti
 - Buying back in works as in blackjack.
 
 ## Credits
+
+The typeface is [Archivo](https://github.com/Omnibus-Type/Archivo), copyright The Archivo Project Authors, under the SIL Open Font License 1.1.
 
 The card and chip recordings are from [Casino Audio](https://kenney.nl/assets/casino-audio) by Kenney (CC0), converted to M4A so that every browser can play them.
 

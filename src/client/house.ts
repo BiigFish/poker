@@ -12,7 +12,8 @@ export function houseUi(view: HouseView) {
     onTable: !!view.round,
     underway: !!view.round && view.round.phase !== "done",
     broke: view.canRebuy,
-    strength: null,
+    // Your bet stays in, and you leave once the round is over.
+    standWarning: null,
     canShow: false,
     leastChips: minBet,
     leastPlayers: 1,
