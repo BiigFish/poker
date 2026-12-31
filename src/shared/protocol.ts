@@ -131,6 +131,7 @@ export interface View extends TableView {
   config: Config;
   people: PersonView[];
   dealer: string | null;
+  /** Only whoever came out ahead, and you. If everyone split the pot evenly, that is all of them. */
   history: Past[];
   hand: {
     board: Card[];
@@ -270,7 +271,8 @@ function pokerView(t: Table, viewerId: string, now: number): View {
     hands: Object.fromEntries(Object.entries(h.result.hands).filter(([id]) => t.people.some((p) => p.id === id && visible(p)))),
   };
   return {
-    ...tableView(t, viewerId), game: "poker", config: t.config, history: t.history,
+    ...tableView(t, viewerId), game: "poker", config: t.config,
+    history: t.history.map(({ no, players }) => ({ no, players: players.filter((p) => p.won > 0 || p.id === viewerId || players.every((x) => x.won === 0)) })),
     dealer: h ? (t.people.find((p) => p.inHand && p.seat === t.button)?.id ?? null) : null,
     people: t.people.filter((p) => !p.removed || p.inHand).map((p) => {
       return {

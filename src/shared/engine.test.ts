@@ -327,7 +327,7 @@ it("tells players how long a pause lasts, but not while someone has to act", () 
 });
 
 describe("history", () => {
-  it("lists what everyone who played won or lost, and never any cards", () => {
+  it("lists the winner and the viewer, and never any cards", () => {
     const { t, p, ctx, act, advance } = game([1000, 1000, 1000], stacked(["Qh Qc", "Ah Kc", "8s 4h"], FILL));
     E.addPerson(t, "watching", "tok", "W");
     act(0, 30);
@@ -338,14 +338,23 @@ describe("history", () => {
       else advance();
     }
     for (const x of p) E.showOrMuck(t, x, true, ctx);
-    for (const id of ["p0", "watching"]) expect(viewFor(t, id, 0).history).toEqual([{
-      no: 1, players: [{ id: "p0", name: "P0", won: -30 }, { id: "p1", name: "P1", won: 40 }, { id: "p2", name: "P2", won: -10 }],
-    }]);
+    const winner = { id: "p1", name: "P1", won: 40 };
+    const seen = (id: string) => viewFor(t, id, 0).history;
+    expect(seen("p0")).toEqual([{ no: 1, players: [{ id: "p0", name: "P0", won: -30 }, winner] }]);
+    expect(seen("p2")).toEqual([{ no: 1, players: [winner, { id: "p2", name: "P2", won: -10 }] }]);
+    for (const id of ["p1", "watching"]) expect(seen(id)).toEqual([{ no: 1, players: [winner] }]);
+  });
+  it("lists everyone when the pot is split evenly", () => {
+    const { t, toEnd, act } = game([1000, 1000], stacked(["Ah Kd", "As Kc"], "Qh Jd Ts 2c 3d"));
+    act(0, 1000);
+    act(1, "call");
+    toEnd();
+    expect(viewFor(t, "nobody", 0).history[0]!.players.map((x) => x.won)).toEqual([0, 0]);
   });
   it("counts blinds lost to a fold, and leaves out bets nobody matched", () => {
     const { t, act } = game([1000, 1000]);
     act(0, 500);
     act(1, "fold");
-    expect(viewFor(t, "p0", 0).history[0]!.players.map((x) => x.won)).toEqual([10, -10]);
+    expect(viewFor(t, "p1", 0).history[0]!.players.map((x) => x.won)).toEqual([10, -10]);
   });
 });

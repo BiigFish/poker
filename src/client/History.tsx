@@ -6,7 +6,7 @@ const Won = ({ won }: { won: number }) => (
   <span className={`net${won > 0 ? " good" : ""}`}>{won > 0 ? "+" : won < 0 ? "−" : ""}{chips(Math.abs(won))}</span>
 );
 
-/** What each player won or lost, best first. */
+/** What each listed player won or lost, best first. */
 export const everyone = (history: Past[], you: string): PastRow[] => history.map(({ no, players }) => ({
   no,
   what: [...players].sort((a, b) => b.won - a.won).map((p) => (
