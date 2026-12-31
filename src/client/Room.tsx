@@ -275,6 +275,8 @@ function Game({ code, name }: { code: string; name: string }) {
           onClick={() => {
             setPanel(!panel);
             setUnread(false);
+            // The panel opens on Chat, where nothing would show that the pen is still on.
+            if (!panel) setPen(null);
           }}
         >Chat</button>
       </header>

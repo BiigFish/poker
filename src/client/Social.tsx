@@ -48,7 +48,13 @@ export function Social({ view, active, chat, send, armed, setArmed, pen, setPen,
   return (
     <aside className="social">
       <nav>
-        <Slider label="Panel" options={TABS.map((t) => [t, t] as const)} value={tab} onPick={setTab} />
+        <Slider label="Panel" options={TABS.map((t) => [t, t] as const)} value={tab}
+          onPick={(t) => {
+            setTab(t);
+            // Its Stop button is only in that tab, and while it is on, clicks on the tables only draw.
+            if (pen && t !== "Draw") setPen(null);
+          }}
+        />
         <button className="close" aria-label="Close panel" onClick={onClose}>✕</button>
       </nav>
 
