@@ -6,8 +6,8 @@ import { pokerUi } from "./Poker.tsx";
 import { rouletteUi } from "./Roulette.tsx";
 import type { Spot } from "./Stage.tsx";
 
-/** One line of the History tab. */
-export interface PastRow { no: number; won: number | null; what: ReactNode }
+/** One entry of the History tab. `won` is your own result, for games that don't list everyone's. */
+export interface PastRow { no: number; what: ReactNode; won?: number | null }
 
 export interface GameUi {
   /** What one deal or spin is called. */

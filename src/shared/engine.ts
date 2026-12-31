@@ -6,7 +6,7 @@
 import { evaluate, type Card } from "./cards.ts";
 import {
   applyConfig, buyBackIn, enter, find, missed, newMember, passHost, record, RuleError, takeDue, takeSeat, validTimer, whole,
-  type BaseTable, type CardCtx as Ctx, type Member, type Past,
+  type BaseTable, type CardCtx as Ctx, type Member,
 } from "./people.ts";
 
 export { effectiveHost, find, RuleError, type CardCtx as Ctx, type GameEvent } from "./people.ts";
@@ -59,20 +59,12 @@ export interface Hand {
   result: Result | null;
 }
 
-export interface PastHand extends Past {
-  board: Card[];
-  winners: { name: string; amount: number }[];
-  /** Only hands everyone could see. The label is there if they reached the showdown. */
-  shown: { name: string; cards: Card[]; label: string | null }[];
-}
-
 export interface Table extends BaseTable {
   game: "poker";
   config: Config;
   people: Person[];
   button: number;
   hand: Hand | null;
-  history: PastHand[];
   timer: { kind: "turn" | "street" | "next"; at: number } | null;
 }
 
@@ -300,9 +292,6 @@ export function showOrMuck(t: Table, p: Person, show: boolean, ctx: Ctx) {
   else p.mucked = true;
   p.lastAction = show ? "Shows" : "Mucks";
   ctx.events.push({ k: show ? "show" : "muck", id: p.id });
-  // The hand is already in the history if it was over by now.
-  const last = t.history.at(-1);
-  if (show && t.hand!.result && last?.no === t.handNo) last.shown = shownHands(t);
 }
 
 function foldOutOfTurn(t: Table, p: Person, ctx: Ctx) {
@@ -394,14 +383,6 @@ export function buildPots(people: Person[]): Pot[] {
   return pots;
 }
 
-/** Whether everyone at the table may see this hand, not just its owner. */
-export const isPublic = (t: Table, p: Person) => p.shown || (!!t.hand?.reveal && !p.folded);
-
-const shownHands = (t: Table): PastHand["shown"] =>
-  t.people.filter((p) => p.inHand && isPublic(t, p)).map((p) => ({
-    name: p.name, cards: [...p.cards], label: t.hand!.result?.hands[p.id]?.label ?? null,
-  }));
-
 function finish(t: Table, result: Result, pause: number, ctx: Ctx) {
   const h = t.hand!;
   for (const w of result.winners) {
@@ -409,12 +390,10 @@ function finish(t: Table, result: Result, pause: number, ctx: Ctx) {
     ctx.events.push({ k: "win", ...w });
   }
   const amountOf = (p: Person) => result.winners.find((w) => w.id === p.id)?.amount ?? 0;
-  const won = Object.fromEntries(t.people.filter((p) => p.inHand).map((p) => [p.id, amountOf(p) - p.committed]));
+  record(t, { no: t.handNo, players: t.people.filter((p) => p.inHand).map((p) => ({ id: p.id, name: p.name, won: amountOf(p) - p.committed })) });
   for (const p of t.people) p.bet = p.committed = 0;
   h.turn = null;
   h.result = result;
-  const winners = result.winners.map((w) => ({ name: find(t, w.id)!.name, amount: w.amount }));
-  record(t, { no: t.handNo, won, board: [...h.board], winners, shown: shownHands(t) });
   t.timer = { kind: "next", at: ctx.now + pause };
 }
 

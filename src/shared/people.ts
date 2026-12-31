@@ -41,11 +41,10 @@ export interface WheelCtx extends Ctx {
   random: (below: number) => number;
 }
 
-/** A finished hand or round. Each game adds what happened. Never put a card here that wasn't turned up for everyone. */
+/** A finished hand or round: everyone who played, and their chips up or down. Never put cards here: some were kept secret. */
 export interface Past {
   no: number;
-  /** Chips up or down for everyone who played, by id. Players are only sent their own. */
-  won: Record<string, number>;
+  players: { id: string; name: string; won: number }[];
 }
 export const MAX_HISTORY = 30;
 

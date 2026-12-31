@@ -31,7 +31,7 @@ Players' own stickers and sounds are kept in their browser (`library.ts`, Indexe
 
 A table's state is saved only so that a server restart can't interrupt a hand. It is deleted 15 minutes after everyone leaves.
 
-In every game, **Buy back in** gives you the table's starting chips again. The **History** tab lists the last 30 hands or rounds, with what you won or lost on each. Poker lists only cards that were turned up.
+In every game, **Buy back in** gives you the table's starting chips again. The **History** tab lists the last 30 hands or rounds, newest first. Poker and blackjack show what every player won or lost; roulette shows the number and your own win or loss. No cards are kept.
 
 A minus and a count beside your name (−1, −2, …) show everyone how many times you've done it.
 

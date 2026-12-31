@@ -349,10 +349,11 @@ kbd { font: inherit; font-size: 11px; font-weight: 400; opacity: 0.55; margin-le
 .history li { display: flex; align-items: baseline; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); }
 .history small { color: var(--muted); }
 .history .what { flex: 1; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
-.history li > :last-child { min-width: 7ch; text-align: right; }
+.history .result { display: flex; justify-content: space-between; gap: 10px; }
+.history .me span:first-child { font-weight: 700; }
+.history .own { min-width: 7ch; text-align: right; }
 .history .net { font-weight: 700; font-variant-numeric: tabular-nums; }
 .history .good { color: var(--good); }
-.card-names { display: inline-flex; gap: 5px; font-weight: 700; }
 .past-pocket { width: 34px; text-align: center; border-radius: 4px; justify-self: center; border: 1px solid var(--ink); }
 .past-pocket.red { justify-self: start; background: var(--red); border-color: var(--red); color: var(--surface); }
 .past-pocket.black { justify-self: end; background: var(--ink); color: var(--surface); }

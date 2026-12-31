@@ -5,7 +5,7 @@
  */
 import type { Card } from "./cards.ts";
 import { houseGame, type HouseConfig, type HousePlayer, type HouseTable } from "./house.ts";
-import { enter, find, missed, newMember, RuleError, takeDue, validTimer, whole, type CardCtx as Ctx, type Past } from "./people.ts";
+import { enter, find, missed, newMember, RuleError, takeDue, validTimer, whole, type CardCtx as Ctx } from "./people.ts";
 
 export { RESULT_PAUSE } from "./house.ts";
 
@@ -51,15 +51,10 @@ export interface Round {
   hand: number;
 }
 
-export interface PastRound extends Past {
-  dealer: Card[];
-}
-
 export interface Table extends HouseTable<Player> {
   game: "blackjack";
   config: Config;
   round: Round | null;
-  history: PastRound[];
   timer: { kind: "next" | "bets" | "deal" | "insurance" | "turn" | "dealer"; at: number } | null;
 }
 
@@ -111,7 +106,6 @@ const house = houseGame<Player, Ctx>({
   covered: (_, p) => p.bet > 0,
   inRound: (_, p) => p.hands.length > 0,
   atStake,
-  outcome: (t) => ({ dealer: [...(t as Table).round!.dealer] }),
   giveUp: standAll,
 });
 export const { sit, stand, dropped, remove, canRebuy, rebuy, setAway, setRunning, scheduleNext } = house;
