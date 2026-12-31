@@ -17,6 +17,8 @@ export interface Rules {
   stand(t: AnyTable, p: Member, ctx: AnyCtx): void;
   dropped(t: AnyTable, p: Member, ctx: AnyCtx): void;
   remove(t: AnyTable, p: Member, ctx: AnyCtx): void;
+  atStake(t: AnyTable, p: Member): number;
+  canRebuy(t: AnyTable, p: Member): boolean;
   rebuy(t: AnyTable, p: Member, ctx: AnyCtx): void;
   setAway(t: AnyTable, p: Member, away: boolean, ctx: AnyCtx): void;
   setRunning(t: AnyTable, running: boolean, ctx: AnyCtx): void;
@@ -26,7 +28,6 @@ export interface Rules {
   tick(t: AnyTable, ctx: AnyCtx): boolean;
 }
 
-// The three modules take their own kind of table, and `rulesOf` always pairs them up.
+// The three modules take their own kind of table, and the room always pairs them up.
 const RULES = { poker: E, blackjack: B, roulette: R } satisfies Record<Game, Record<keyof Rules, unknown>> as unknown as Record<Game, Rules>;
 export const rulesFor = (game: Game) => RULES[game];
-export const rulesOf = (t: AnyTable) => RULES[t.game];

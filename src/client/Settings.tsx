@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type * as B from "../shared/blackjack.ts";
 import type { Config } from "../shared/engine.ts";
 import type { HouseConfig } from "../shared/house.ts";
-import type { AnyConfig, Game } from "../shared/protocol.ts";
+import { GAME_IDS, GAMES, type AnyConfig, type Game } from "../shared/protocol.ts";
 import { isMuted, play, playBoard, setVolume, volumeOf, type Channel } from "./sound.ts";
 
 interface Form<C> {
@@ -40,8 +40,9 @@ const BLACKJACK: Form<B.Config> = {
 
 const FORMS = { poker: POKER, blackjack: BLACKJACK, roulette: HOUSE } satisfies Record<Game, unknown> as unknown as Record<Game, Form<Record<string, number>>>;
 
-/** `table` holds the table's own settings, which only the host gets. */
-export function Settings({ table, onClose }: { table: TableProps | null; onClose: () => void }) {
+/** `tables` holds the settings of each game, which only the host gets. */
+export function Settings({ tables, first, onClose }: { tables: Record<Game, TableProps> | null; first: Game; onClose: () => void }) {
+  const [game, setGame] = useState(first);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     dialog.current?.showModal();
@@ -56,7 +57,17 @@ export function Settings({ table, onClose }: { table: TableProps | null; onClose
         <Volume channel="board" label="Sounds" sample={() => playBoard("boing")} />
         <p className="hint">{isMuted() ? "Sound is muted. Press Unmute to hear anything." : "Only changes what you hear. Saved as you go."}</p>
       </section>
-      {table ? <Table {...table} close={close} /> : (
+      {tables ? (
+        <>
+          <section>
+            <h2>Game settings</h2>
+            <div className="which" role="group" aria-label="Game">
+              {GAME_IDS.map((g) => <button key={g} type="button" className="small" aria-pressed={game === g} onClick={() => setGame(g)}>{GAMES[g]}</button>)}
+            </div>
+          </section>
+          <Table key={game} game={game} {...tables[game]} close={close} />
+        </>
+      ) : (
         <div className="row"><button className="primary" onClick={close}>Done</button></div>
       )}
     </dialog>
@@ -84,9 +95,9 @@ function Volume({ channel, label, sample }: { channel: Channel; label: string; s
   );
 }
 
-interface TableProps { game: Game; config: AnyConfig; locked: boolean; onSave: (c: AnyConfig) => void }
+export interface TableProps { config: AnyConfig; locked: boolean; onSave: (c: AnyConfig) => void }
 
-function Table({ game, config, locked, onSave, close }: TableProps & { close: () => void }) {
+function Table({ game, config, locked, onSave, close }: TableProps & { game: Game; close: () => void }) {
   const form = FORMS[game];
   const now = config as unknown as Record<string, number>;
   const [draft, setDraft] = useState<Record<string, string>>(() => Object.fromEntries(form.fields.map(([k]) => [k, String(now[k])])));
@@ -102,14 +113,13 @@ function Table({ game, config, locked, onSave, close }: TableProps & { close: ()
         close();
       }}
     >
-      <h2>Table settings</h2>
       {form.fields.map(([key, label]) => (
         <label key={key}>
           {label}
           <input inputMode="numeric" value={draft[key]} maxLength={9} onChange={(e) => setDraft({ ...draft, [key]: e.target.value.replace(/\D/g, "") })} />
         </label>
       ))}
-      <p className="hint">{problem ?? "Starting chips apply to new players and buying back in."}</p>
+      <p className="hint">{problem ?? "Starting chips are for the whole room: new players, and buying back in."}</p>
       <div className="row">
         <button type="button" onClick={close}>Cancel</button>
         <button className="primary" disabled={!!problem}>Save</button>

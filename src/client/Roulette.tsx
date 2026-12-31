@@ -9,10 +9,8 @@ import { Announce, Burst, chips, Clock, Plate, Progress, seatPlace, seatSpots, W
 
 export function rouletteUi(view: RouletteView): GameUi {
   const me = view.people.find((p) => p.id === view.you);
-  const house = houseUi(view);
   return {
-    ...house,
-    says: { ...house.says, begin: "start" },
+    ...houseUi(view),
     deciding: !!view.options,
     awaited: !!view.options && !me?.ready,
     leaveWarning: view.round?.phase === "spin" && me?.bet ? "Leave the table? Your bets stay in until the ball lands." : null,

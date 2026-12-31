@@ -17,7 +17,6 @@ export function houseUi(view: HouseView) {
     leastChips: minBet,
     leastPlayers: 1,
     says: {
-      begin: "deal",
       tooFew: () => "Nobody at the table can play yet.",
       noChips: "Waiting for a player with chips.",
       nobodyHere: "Waiting for someone to come back.",
