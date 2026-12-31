@@ -2,9 +2,10 @@ import { useState, useSyncExternalStore, type CSSProperties, type ReactNode } fr
 import { colorOf, SPIN_PAUSE, SPOTS, WHEEL, type BetSpot, type Move, type Pocket } from "../shared/roulette.ts";
 import type { RoulettePlayerView, RouletteView } from "../shared/protocol.ts";
 import { ChipsInput, inRange, Presets, useKeys } from "./controls.tsx";
+import { houseHeadline } from "./cues.ts";
 import type { GameUi } from "./games.tsx";
 import { houseStatus, houseUi } from "./house.ts";
-import { chips, Clock, Plate, Progress, seatPlace, seatSpots, Wager } from "./Stage.tsx";
+import { Announce, Burst, chips, Clock, Plate, Progress, seatPlace, seatSpots, Wager } from "./Stage.tsx";
 
 export function rouletteUi(view: RouletteView): GameUi {
   const me = view.people.find((p) => p.id === view.you);
@@ -72,6 +73,7 @@ function RouletteTable({ view, deadline, lobby, act }: {
               ) : (
                 <>
                   {phase === "spin" ? <b>No more bets</b> : <b className="landed"><Name pocket={pocket!} /></b>}
+                  <Announce headline={houseHeadline(view)} live={false} />
                   {view.pause && <Progress key={`${view.handNo}-${phase}`} {...view.pause} />}
                 </>
               )}
@@ -91,6 +93,7 @@ function RouletteTable({ view, deadline, lobby, act }: {
             key={id} style={seatPlace(id, spots)}
             className={["seat", you && "you mid", won && "won", !p.bet && "idle"].filter(Boolean).join(" ")}
           >
+            {won && <Burst />}
             <Plate p={p} clock={null} />
             <div className="notes">
               {p.bet > 0 && p.won === null && <Wager>{chips(p.bet)}</Wager>}
@@ -206,7 +209,7 @@ function Layout({ view, act }: { view: RouletteView; act: (m: Move) => void }) {
         return (
           <button
             key={id} type="button" disabled={!open} title={[about, ...down].join("\n")} aria-label={[about, ...down].join(", ")}
-            className={["spot", isCell(spot) ? "cell" : "line", spot.kind === "outside" && "outside", place.w > 1 && "long", color, wins && isCell(spot) && "hit", spot.kind === "straight" && pointed.includes(id) && "lit", landed !== null && !wins && "lost"].filter(Boolean).join(" ")}
+            className={["spot", isCell(spot) ? "cell" : "line", spot.kind === "outside" && "outside", place.w > 1 && "long", color, wins && isCell(spot) && "hit", wins && "paid", id === landed && "pocket", spot.kind === "straight" && pointed.includes(id) && "lit", landed !== null && !wins && "lost"].filter(Boolean).join(" ")}
             style={{ "--a": place.a, "--b": place.b, "--w": place.w, "--h": place.h } as CSSProperties}
             onPointerEnter={(e) => e.pointerType === "mouse" && setOver(id)} onFocus={() => setOver(id)} onBlur={() => setOver(null)}
             onClick={() => act({ kind: "place", spot: id, amount: chip })}

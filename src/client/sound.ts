@@ -10,6 +10,8 @@ export type Channel = "game" | "board";
 let channels: Record<Channel, GainNode>;
 /** Where the sound being started goes. */
 let out: GainNode;
+/** Seconds to hold back the sound being started. */
+let wait = 0;
 let noiseBuffer: AudioBuffer;
 let muted = load("poker.muted") === "1";
 
@@ -77,7 +79,7 @@ interface Tone { f: number; to?: number; at?: number; len: number; vol?: number;
 
 function tone({ f, to, at = 0, len, vol = 0.2, type = "sine", attack, vibrato }: Tone) {
   const c = audio();
-  const start = c.currentTime + at;
+  const start = c.currentTime + wait + at;
   const osc = c.createOscillator();
   osc.type = type;
   osc.frequency.setValueAtTime(f, start);
@@ -98,7 +100,7 @@ function tone({ f, to, at = 0, len, vol = 0.2, type = "sine", attack, vibrato }:
 
 function noise(at: number, len: number, vol: number, freq: number, type: BiquadFilterType = "bandpass", q = 1) {
   const c = audio();
-  const start = c.currentTime + at;
+  const start = c.currentTime + wait + at;
   const src = c.createBufferSource();
   src.buffer = noiseBuffer;
   const filter = c.createBiquadFilter();
@@ -109,6 +111,13 @@ function noise(at: number, len: number, vol: number, freq: number, type: BiquadF
   src.start(start, Math.random());
   src.stop(start + len);
 }
+
+/** A struck bell. Nothing else at the table rings, so it can't be mistaken for cards or chips. */
+const bell = (f: number, at: number, len: number, vol: number) => {
+  tone({ f, at, len, vol });
+  tone({ f: f * 2, at, len: len * 0.6, vol: vol * 0.35 });
+  tone({ f: f * 3.01, at, len: len * 0.3, vol: vol * 0.18 });
+};
 
 const drum = (at: number, f = 170) => {
   tone({ f, to: f * 0.5, at, len: 0.16, vol: 0.5 });
@@ -165,7 +174,7 @@ function clip(from: string | string[], at = 0, vol = 0.6, speed = 1) {
   src.playbackRate.value = speed;
   level.gain.value = vol / found.loudest;
   src.connect(level).connect(out);
-  src.start(c.currentTime + at, found.start);
+  src.start(c.currentTime + wait + at, found.start);
 }
 
 /** Cards varying slightly, as if dealt by hand. */
@@ -195,20 +204,38 @@ const GAME = {
     clip("chip-lay-1", 1.66, 0.2);
   },
   collect: () => clip("chips-handle-6", 0, 0.5),
+  /** Your move: a rising doorbell. */
   turn: () => {
-    clip("chip-lay-2", 0, 0.5);
-    clip("chip-lay-2", 0.14, 0.5, 1.12);
+    bell(659, 0, 0.5, 0.45);
+    bell(988, 0.16, 0.9, 0.5);
+  },
+  hurry: () => bell(988, 0, 0.14, 0.35),
+  /** Cards turned over at the end: a short swell, then the flip. */
+  reveal: () => {
+    noise(0, 0.3, 0.12, 2400);
+    cards(PLACE, [0.12, 0.24], 0.65);
+    [196, 294].forEach((f) => tone({ f, at: 0.12, len: 0.7, vol: 0.2, type: "triangle", attack: 0.03 }));
   },
   /** The ball runs around the rim, then rattles across the pockets as it slows down. */
   spin: () => {
     noise(0, 4.4, 0.05, 900, "bandpass", 3);
     for (let at = 3.2, gap = 0.07; at < 5.4; at += gap, gap *= 1.17) tone({ f: 1500, to: 1100, at, len: 0.03, vol: 0.12, type: "triangle" });
   },
-  hurry: () => clip("chip-lay-1", 0, 0.4, 1.2),
-  win: () => {
-    [523, 659, 784, 1047].forEach((f, i) => tone({ f, at: i * 0.09, len: 0.35, vol: 0.16, type: "triangle" }));
-    clip("chips-handle-5", 0.25, 0.45);
+  /** The ball drops into its pocket. */
+  land: () => {
+    [0, 0.09, 0.15].forEach((at, i) => tone({ f: 1500, to: 900, at, len: 0.05, vol: 0.4 - i * 0.1, type: "triangle" }));
+    [196, 294].forEach((f) => tone({ f, at: 0.15, len: 0.7, vol: 0.2, type: "triangle", attack: 0.03 }));
   },
+  win: () => {
+    [523, 659, 784].forEach((f, i) => tone({ f, at: i * 0.1, len: 0.3, vol: 0.3, type: "triangle" }));
+    [523, 784, 1047, 1319].forEach((f) => tone({ f, at: 0.32, len: 1.2, vol: 0.2, type: "triangle", attack: 0.01 }));
+    [1568, 2093, 2637].forEach((f, i) => bell(f, 0.5 + i * 0.09, 0.5, 0.08));
+    clip("chips-handle-5", 0.3, 0.5);
+  },
+  /** You were beaten. */
+  lose: () => [392, 311].forEach((f, i) => tone({ f, at: i * 0.2, len: i ? 0.7 : 0.3, vol: 0.28, type: "triangle", attack: 0.02 })),
+  /** It's settled, without you winning or losing. */
+  over: () => [392, 523].forEach((f, i) => tone({ f, at: i * 0.12, len: 0.5, vol: 0.2, type: "triangle", attack: 0.01 })),
   join: () => clip("chip-lay-3", 0, 0.45),
 };
 
@@ -244,13 +271,15 @@ const BOARD: Record<SoundId, () => void> = {
 
 export type GameSound = keyof typeof GAME;
 
-function run(channel: Channel, fn: () => void) {
+function run(channel: Channel, fn: () => void, after = 0) {
   // Sounds queued while audio is locked would all fire at once on the first click.
   if (muted || audio().state !== "running") return;
   out = channels[channel];
+  wait = after;
   fn();
 }
-export const play = (sound: GameSound) => run("game", GAME[sound]);
+/** `after` is in seconds. */
+export const play = (sound: GameSound, after = 0) => run("game", GAME[sound], after);
 export const playBoard = (sound: SoundId) => run("board", BOARD[sound]);
 
 // ---------------------------------------------------------------- players' own sounds

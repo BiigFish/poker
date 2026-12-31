@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { MAX_INK, type Game, type InkChunk, type MemberView, type TableView } from "../shared/protocol.ts";
+import type { Headline } from "./cues.ts";
 import { Ink, MAX_LINE, type Line } from "./Ink.tsx";
 import { play } from "./sound.ts";
 
@@ -153,6 +154,32 @@ export function Stage({ view, floaters, armed, onPlace, lines, pen, onInk, child
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/** Who won, in the middle of the table. `live` is off where the text around it is already read out to screen readers. */
+export function Announce({ headline, live = true }: { headline: Headline | null; live?: boolean }) {
+  if (!headline) return null;
+  return (
+    <div className={`announce${headline.mine ? " mine" : ""}`} role={live ? "status" : undefined}>
+      <b>{headline.title}</b>
+      {headline.detail && <span>{headline.detail}</span>}
+    </div>
+  );
+}
+
+const PIECES = Array.from({ length: 16 }, (_, i) => {
+  const angle = (i / 16) * 2 * Math.PI;
+  const reach = 0.75 + ((i * 7) % 5) / 10;
+  return { suit: "♠♥♣♦"[i % 4]!, style: { "--bx": `${Math.cos(angle) * reach * 120}px`, "--by": `${Math.sin(angle) * reach * 80}px`, "--spin": `${(i % 2 ? 1 : -1) * (90 + i * 12)}deg` } as CSSProperties };
+});
+
+/** Suits thrown from behind a winner's plate. */
+export function Burst() {
+  return (
+    <div className="burst" aria-hidden="true">
+      {PIECES.map((p, i) => <i key={i} className={i % 2 ? "red" : ""} style={p.style}>{p.suit + "\uFE0E"}</i>)}
     </div>
   );
 }

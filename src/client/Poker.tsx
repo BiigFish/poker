@@ -3,10 +3,11 @@ import { evaluate } from "../shared/cards.ts";
 import type { Action } from "../shared/engine.ts";
 import type { PersonView, View } from "../shared/protocol.ts";
 import { Amount, inRange, Presets, useKeys, useOnce } from "./controls.tsx";
+import { pokerHeadline } from "./cues.ts";
 import type { GameUi } from "./games.tsx";
 import { everyone } from "./History.tsx";
 import { PlayingCard } from "./PlayingCard.tsx";
-import { betSpot, chips, Clock, isSide, Plate, POT, Progress, seatPlace, seatSpots, Wager, type Spot } from "./Stage.tsx";
+import { Announce, betSpot, Burst, chips, Clock, isSide, Plate, POT, Progress, seatPlace, seatSpots, Wager, type Spot } from "./Stage.tsx";
 
 export function pokerUi(view: View): GameUi {
   const { hand } = view;
@@ -51,6 +52,7 @@ function PokerTable({ view, deadline, lobby }: { view: View; deadline: number | 
       {hand && (
         <div className="center">
           <div className="pot">Pot <b>{chips(hand.pot)}</b></div>
+          <Announce headline={pokerHeadline(view)} />
           <div className="board">
             {Array.from({ length: 5 }, (_, i) => {
               const c = hand.board[i];
@@ -107,6 +109,7 @@ function Seat({ p, view, spots, order, best, deadline }: {
       className={["seat", you && "you", p.folded && "folded", p.shown && "shown", p.mucked && "mucked", deadline && "turn", won && "won", !p.inHand && "idle", spot.y < 30 && "top", Math.abs(spot.x - 50) < 1 && "mid", spots.size > 6 && "crowded"].filter(Boolean).join(" ")}
       style={seatPlace(p.id, spots)}
     >
+      {won && <Burst />}
       <div className="hole" style={from}>
         {p.cards.map((c, i) => (
           <PlayingCard

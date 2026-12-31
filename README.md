@@ -23,7 +23,7 @@ To try poker alone, open a table and press **Add bot**. Blackjack and roulette h
 - `src/shared/cards.ts`: deck, shuffle, hand ranking.
 - `src/shared/protocol.ts`: messages, and `viewFor`, which decides what each player may see. Hidden cards never reach other browsers.
 - `src/worker/index.ts`: one Cloudflare Durable Object per table. It owns the deck and the clock, and checks every action.
-- `src/client/`: React UI. `Room.tsx` and `Stage.tsx` serve every game. `Poker.tsx`, `Blackjack.tsx` and `Roulette.tsx` each hold one game's table and controls, and answer what the room asks about it (`GameUi` in `games.tsx`). `controls.tsx` and `house.ts` hold what they share, and `quips.ts` what the blackjack dealer says. Stickers lie beneath cards and chips; drawings (`Ink.tsx`) go over everything, are see-through, and fade. Colors are variables at the top of `styles.css`; `sound.ts` plays the recorded cards and chips in `sounds/` and synthesizes the rest.
+- `src/client/`: React UI. `Room.tsx` and `Stage.tsx` serve every game. `Poker.tsx`, `Blackjack.tsx` and `Roulette.tsx` each hold one game's table and controls, and answer what the room asks about it (`GameUi` in `games.tsx`). `controls.tsx` and `house.ts` hold what they share, and `quips.ts` what the blackjack dealer says. Stickers lie beneath cards and chips; drawings (`Ink.tsx`) go over everything, are see-through, and fade. Colors are variables at the top of `styles.css`; `cues.ts` decides which sounds each player hears and how a result is announced; `sound.ts` plays the recorded cards and chips in `sounds/` and synthesizes the rest.
 
 To add a game: write its rules, list it in `GAMES` (`protocol.ts`), and the type checker points out everywhere else it is needed.
 
