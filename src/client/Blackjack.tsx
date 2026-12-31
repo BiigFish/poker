@@ -15,10 +15,12 @@ const OUTCOME: Record<Outcome, string> = { blackjack: "Win", win: "Win", push: "
 export function blackjackUi(view: BlackjackView): GameUi {
   const { bet, insure, moves } = view.options;
   const me = view.people.find((p) => p.id === view.you);
+  const turn = view.people.find((p) => p.id === view.round?.turn);
   const deciding = !!bet || insure !== null || moves.length > 0;
   return {
     ...houseUi(view),
     deciding,
+    idle: turn ? `Waiting for ${turn.name}` : null,
     awaited: deciding && !(bet && me?.bet),
     leaveWarning: view.round && view.round.phase !== "done" && me?.hands.length
       ? "Leave the table? Your hand stands, and your bet stays in until the round ends." : null,
@@ -83,25 +85,25 @@ function BlackjackTable({ view, deadline, lobby }: { view: BlackjackView; deadli
       {phase !== "done" && view.people.map((p) => {
         const spot = spots.get(p.id);
         const bets = betsOf(p);
-        return spot && !isSide(spot) && bets && <Wager key={p.id} at={betSpot(spot, view.game)}>{bets}</Wager>;
+        return spot && !isSide(spot) && bets.length > 0 && <Wager key={p.id} at={betSpot(spot, view.game)} bets={bets} />;
       })}
     </>
   );
 }
 
 /** What someone has on the table, one amount for each hand. */
-const betsOf = (p: PlayerView) => (p.hands.length ? p.hands.map((h) => h.bet) : [p.bet]).filter((n) => n > 0).map(chips).join(" + ");
+const betsOf = (p: PlayerView) => (p.hands.length ? p.hands.map((h) => h.bet) : [p.bet]).filter((n) => n > 0);
 
 function Seat({ p, view, spots, order, deadline }: { p: PlayerView; view: BlackjackView; spots: Map<string, Spot>; order: number; deadline: number | null }) {
   const you = p.id === view.you;
   const spot = spots.get(p.id)!;
   const { round } = view;
   const status = houseStatus(p, view, p.bet > 0 || p.hands.length > 0) ?? (p.insurance > 0 && p.lastAction === "Insured" ? `Insured ${chips(p.insurance)}` : p.lastAction);
-  const bets = isSide(spot) && round?.phase !== "done" && betsOf(p);
+  const bets = isSide(spot) && round?.phase !== "done" ? betsOf(p) : [];
   const from = { "--dx": `${50 - spot.x}cqw`, "--dy": `${20 - spot.y}cqh` } as CSSProperties;
   return (
     <div
-      className={["seat", you && "you", deadline && "turn", p.won !== null && p.won > 0 && "won", !p.hands.length && !p.bet && "idle", you && "mid", spots.size > 6 && "crowded"].filter(Boolean).join(" ")}
+      className={["seat", you && "you", deadline && "turn", p.won !== null && p.won > 0 && "won", !p.hands.length && !p.bet && "idle", you && "mid"].filter(Boolean).join(" ")}
       style={seatPlace(p.id, spots)}
     >
       {p.won !== null && p.won > 0 && <Burst />}
@@ -132,7 +134,7 @@ function Seat({ p, view, spots, order, deadline }: { p: PlayerView; view: Blackj
       </div>
       <Plate p={p} clock={deadline !== null && <Clock key={view.seq} deadline={deadline} total={view.config.turnSeconds * 1000} mine={you} />} />
       <div className="notes">
-        {bets && <Wager>{bets}</Wager>}
+        {bets.length > 0 && <Wager bets={bets} />}
         {status && <span className={`status${p.won !== null && p.won > 0 ? " good" : ""}`}>{status}</span>}
       </div>
     </div>
@@ -140,15 +142,15 @@ function Seat({ p, view, spots, order, deadline }: { p: PlayerView; view: Blackj
 }
 
 /** Betting, insurance or playing, whichever the server says is open to you. Mounted fresh for every decision. */
-function BlackjackActions({ view, act, sitOut }: { view: BlackjackView; act: (m: Move) => void; sitOut: () => void }) {
+function BlackjackActions({ view, act }: { view: BlackjackView; act: (m: Move) => void }) {
   const { bet, insure, moves } = view.options;
-  if (bet) return <Bet view={view} bet={bet} act={act} sitOut={sitOut} />;
+  if (bet) return <Bet view={view} bet={bet} act={act} />;
   if (insure !== null) return <Insure most={insure} act={act} />;
   return <Moves view={view} moves={moves} act={act} />;
 }
 
-function Bet({ view, bet: { min, max, suggested }, act, sitOut }: {
-  view: BlackjackView; bet: NonNullable<BlackjackView["options"]["bet"]>; act: (m: Move) => void; sitOut: () => void;
+function Bet({ view, bet: { min, max, suggested }, act }: {
+  view: BlackjackView; bet: NonNullable<BlackjackView["options"]["bet"]>; act: (m: Move) => void;
 }) {
   const [value, setValue] = useState(String(suggested));
   const placed = view.people.find((p) => p.id === view.you)!.bet;
@@ -167,7 +169,6 @@ function Bet({ view, bet: { min, max, suggested }, act, sitOut }: {
         <Presets options={[["Min", () => set(min)], ["½", () => set(amount / 2)], ["×2", () => set(amount * 2)], ["Max", () => set(max)]]} />
       </Amount>
       <div className="moves">
-        <button type="button" onClick={sitOut}>Sit out</button>
         <button className="primary" disabled={!valid || amount === placed}>
           {placed && amount === placed ? `Bet placed: ${chips(placed)}` : `${placed ? "Change bet to" : "Bet"} ${valid ? chips(amount) : "–"}`}
         </button>

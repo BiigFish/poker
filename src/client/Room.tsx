@@ -4,12 +4,13 @@ import type { GameEvent } from "../shared/people.ts";
 import { GAME_IDS, GAMES, SOUNDS, textOf, type AnyConfig, type AnyView, type ChatMessage, type Game as GameId, type RoomEvents, type RoomView, type ServerMessage, type SoundId } from "../shared/protocol.ts";
 import { cuesFor } from "./cues.ts";
 import { uiFor } from "./games.tsx";
+import { Stack } from "./Chips.tsx";
 import { useInk } from "./Ink.tsx";
 import { useRoom } from "./net.ts";
 import { Pane } from "./Pane.tsx";
 import { Settings, type TableProps } from "./Settings.tsx";
 import { Social } from "./Social.tsx";
-import { isMuted, play, playBoard, playCustom, setMuted } from "./sound.ts";
+import { play, playBoard, playCustom } from "./sound.ts";
 import { betSpot, chips, POT, seatSpots, type Floater } from "./Stage.tsx";
 import { load, save } from "./storage.ts";
 import { Tabs } from "./Tabs.tsx";
@@ -59,6 +60,12 @@ const CLOSED = {
   full: ["This room is full", "There's no room for more people, even to watch."],
 };
 
+/** What someone had in front of them. */
+function betOf(view: AnyView, id: string): number {
+  const p = (view.people as { id: string; bet: number; hands?: { bet: number }[] }[]).find((x) => x.id === id);
+  return p?.hands?.length ? p.hands.reduce((sum, h) => sum + h.bet, 0) : p?.bet ?? 0;
+}
+
 /** Your chips up or down in the hand or round that just ended, or null if you weren't in it. */
 function resultOf(view: AnyView): number | null {
   const last = view.history.at(-1);
@@ -78,7 +85,6 @@ function Game({ code, name }: { code: string; name: string }) {
   const [unread, setUnread] = useState(false);
   const [settings, setSettings] = useState(false);
   const [leaving, setLeaving] = useState(false);
-  const [muted, setMutedState] = useState(isMuted);
   const previous = useRef<RoomView | null>(null);
   /** Games on screen, the latest opened last. null until we know where you sit. */
   const [opened, setOpened] = useState<GameId[] | null>(null);
@@ -113,11 +119,10 @@ function Game({ code, name }: { code: string; name: string }) {
       if (e.k === "collect" && before) {
         for (const id of ui.paysIn(before)) {
           const s = seatSpots(before).get(id);
-          if (s) float({ kind: "chips", game, at: betSpot(s, game), to: ui.middle, text: "" });
+          if (s) float({ kind: "chips", game, at: betSpot(s, game), to: ui.middle, text: "", amount: betOf(before, id) });
         }
       } else if (e.k === "win") {
-        const s = spots.get(e.id);
-        if (s) float({ kind: "chips", game, at: ui.middle, to: s, text: chips(e.amount) });
+        if (spots.has(e.id)) float({ kind: "chips", game, at: ui.middle, toSeat: e.id, text: chips(e.amount), amount: e.amount });
       }
     }
     const seated = spots.has(view.you);
@@ -239,7 +244,6 @@ function Game({ code, name }: { code: string; name: string }) {
   };
   // Only what is on screen stays open, so minimizing one never brings back another.
   const minimize = (game: GameId) => setOpened(visible.filter((g) => g !== game));
-  const only = fit === 1 ? visible[0] : undefined;
 
   /** Your chips stay with the room, so coming back with the link picks up where you left off. */
   const goHome = () => {
@@ -258,20 +262,14 @@ function Game({ code, name }: { code: string; name: string }) {
   return (
     <div className={`room${panel ? " with-panel" : ""}`}>
       <header>
-        <button onClick={goHome} disabled={leaving} aria-label="Home" title="Leave the room"><span className="wide">Home</span><span className="narrow">←</span></button>
-        <button onClick={copy} title="Copy invite link"><span className="wide">{code} Copy invite link</span><span className="narrow">Invite</span></button>
-        <span className="purse" title="Your chips, for every game"><i className="disc" />{chips(me.chips)}</span>
-        {only && <span className="blinds">{uiFor(view.games[only]).limits}</span>}
-        <span className="spacer" />
-        {isHost && only && view.games[only].running && <button onClick={() => send({ t: "pause", game: only })}>Pause</button>}
-        <button onClick={() => setSettings(true)}>Settings</button>
-        <button
-          aria-pressed={muted}
-          onClick={() => {
-            setMuted(!muted);
-            setMutedState(!muted);
-          }}
-        >{muted ? "Unmute" : "Mute"}</button>
+        <button className="plain" onClick={goHome} disabled={leaving} aria-label="Home" title="Leave the room"><span className="wide">Home</span><span className="narrow">←</span></button>
+        <button onClick={copy} title="Copy invite link"><span className="wide">Invite · {code}</span><span className="narrow">Invite</span></button>
+        <span className="purse" title="Your chips, for every game"><Stack amount={me.chips} most={1} />{chips(me.chips)}</span>
+        <Tabs
+          room={view} deadlines={deadlines} visible={visible} missed={missed}
+          onPick={(g) => !visible.includes(g) ? open(g) : fit > 1 && minimize(g)}
+        />
+        <button className="plain" onClick={() => setSettings(true)}>Settings</button>
         <button
           aria-pressed={panel} className={unread && !panel ? "unread" : ""}
           onClick={() => {
@@ -281,16 +279,11 @@ function Game({ code, name }: { code: string; name: string }) {
         >Chat</button>
       </header>
 
-      <Tabs
-        room={view} deadlines={deadlines} visible={visible} missed={missed}
-        onPick={(g) => !visible.includes(g) ? open(g) : fit > 1 && minimize(g)}
-      />
-
       <main className={`play${visible.length > 1 ? " split" : ""}`} ref={measure}>
         {visible.map((game) => (
           <Pane
             key={game} room={view} view={view.games[game]} deadline={deadlines[game] ?? null}
-            active={focused === game} head={fit > 1} onActive={() => setActive(game)} onMinimize={() => minimize(game)}
+            active={focused === game} shared={fit > 1} onActive={() => setActive(game)} onMinimize={() => minimize(game)}
             floaters={onTable.filter((f) => inPane(f, game))} armed={armed}
             lines={ink.lines.filter((l) => l.game === game)}
             onInk={(chunk) => {
@@ -303,10 +296,6 @@ function Game({ code, name }: { code: string; name: string }) {
               setArmed(null);
             }}
             pen={pen}
-            setPen={(color) => {
-              setPen(color);
-              setArmed(null);
-            }}
             send={send} copy={copy}
           />
         ))}
@@ -334,6 +323,11 @@ function Game({ code, name }: { code: string; name: string }) {
           setArmed(s);
           setPen(null);
         }}
+        pen={pen}
+        setPen={(color) => {
+          setPen(color);
+          setArmed(null);
+        }}
         onClose={() => setPanel(false)} />}
       {settings && (
         <Settings
@@ -349,7 +343,9 @@ function Game({ code, name }: { code: string; name: string }) {
       <div className="toasts" role="status">
         {status === "reconnecting" ? <span>Connection lost. Reconnecting…</span>
           : toast ? <span>{toast}</span>
-          : armed ? <span>Click a table to place {mediaId(armed) ? "your sticker" : textOf(armed) !== null ? `“${textOf(armed)}”` : armed}. Esc cancels.</span> : null}
+          : armed ? <span>Click a table to place {mediaId(armed) ? "your sticker" : textOf(armed) !== null ? `“${textOf(armed)}”` : armed}. Esc cancels.</span>
+          // With the panel closed, this is the only way to put the pen down without a keyboard.
+          : pen && !panel ? <span>Drawing on the tables <button onClick={() => setPen(null)}>Stop</button></span> : null}
       </div>
     </div>
   );

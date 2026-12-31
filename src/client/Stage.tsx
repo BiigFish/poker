@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { createContext, useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { MAX_INK, type Game, type InkChunk, type MemberView, type TableView } from "../shared/protocol.ts";
+import { Stack } from "./Chips.tsx";
 import type { Headline } from "./cues.ts";
 import { Ink, MAX_LINE, type Line } from "./Ink.tsx";
 import { play } from "./sound.ts";
@@ -8,45 +9,58 @@ export const chips = (n: number) => n.toLocaleString("en-US");
 
 export interface Spot { x: number; y: number }
 /** Something thrown onto the table that disappears by itself. */
-export interface Floater { key: number; /** The table it is on. Without one, it is wherever that person sits. */ game?: Game; kind: "sticker" | "react" | "bubble" | "chips"; from?: string; text: string; at: Spot; to?: Spot; tilt?: number; anchor?: string | null; image?: string; typed?: boolean }
+export interface Floater { key: number; /** Drawn as chips. */ amount?: number; /** The table it is on. Without one, it is wherever that person sits. */ game?: Game; kind: "sticker" | "react" | "bubble" | "chips"; from?: string; text: string; at: Spot; to?: Spot; /** Flies to this person's seat instead of `to`. */ toSeat?: string; tilt?: number; anchor?: string | null; image?: string; typed?: boolean }
+
+/** How much room a table has. Without space for the roulette wheel and layout together, they take turns. */
+export type Shape = "roomy" | "tall" | "low";
+export const TableShape = createContext<Shape>("roomy");
+const shapeOf = (width: number, height: number): Shape => width < 440 && height > width * 0.9 ? "tall" : height < 470 ? "low" : "roomy";
 
 /** Seats on a rounded rectangle. `turn` is how far around it, clockwise from the bottom, from 0 to 1. */
 function ring(turn: number): Spot {
   const bend = (v: number) => Math.sign(v) * Math.abs(v) ** 0.72;
   const angle = Math.PI / 2 + turn * 2 * Math.PI;
-  return { x: 50 + 41 * bend(Math.cos(angle)), y: 50 + 36 * bend(Math.sin(angle)) };
+  const down = bend(Math.sin(angle));
+  // Lower at the bottom, because your cards are larger than anyone else's.
+  return { x: 50 + 41 * bend(Math.cos(angle)), y: 50 + (down > 0 ? 41 : 36) * down };
 }
 /** Where seat `i` of `n` goes, counting clockwise from you at the bottom. */
-const SEATING: Record<Game, (i: number, n: number) => Spot> = {
+const SEATING: Record<Game, (i: number, n: number, shape: Shape) => Spot> = {
   poker: (i, n) => ring(i / n),
   // The dealer has the top to itself.
   blackjack: (i, n) => ring(i / n <= 0.5 ? (i / n) * 0.75 : 0.25 + (i / n) * 0.75),
-  // The layout fills the middle, so everyone else sits up the left side and down the right.
-  roulette: (i, n) => {
-    if (i === 0) return ring(0);
-    const left = Math.ceil((n - 1) / 2);
-    const [nth, of] = i <= left ? [i - 1, left] : [n - 1 - i, n - 1 - left];
-    return { x: i <= left ? 9 : 91, y: 72 - ((nth + 0.5) / of) * 60 };
+  // There is no round table: everyone else is listed beside the wheel, or in a row above the layout.
+  roulette: (i, n, shape) => {
+    const nth = i - 1;
+    const others = n - 1;
+    if (shape === "tall") return i === 0 ? { x: 50, y: 96.5 } : { x: 2 + ((nth + 0.5) / others) * 96, y: 12.5 };
+    if (shape === "low") return i === 0 ? { x: 50, y: 93.5 } : { x: 36 + ((nth + 0.5) / others) * 62, y: 8 };
+    if (i === 0) return { x: 50, y: 93.5 };
+    return others <= 3 ? { x: 75.5, y: 25.5 + nth * 8.8 } : { x: nth % 2 ? 87 : 64, y: 25.5 + Math.floor(nth / 2) * 8.8 };
   },
 };
 
 /** Seats in play order, with you at the bottom. */
-export function seatSpots(view: TableView & { game: Game }): Map<string, Spot> {
+export function seatSpots(view: TableView & { game: Game }, shape: Shape = "roomy"): Map<string, Spot> {
   const seated = view.people.filter((p) => p.seat !== null).sort((a, b) => a.seat! - b.seat!);
   const mine = Math.max(0, seated.findIndex((p) => p.id === view.you));
-  return new Map(seated.map((p, i) => [p.id, SEATING[view.game]((i - mine + seated.length) % seated.length, seated.length)]));
+  return new Map(seated.map((p, i) => [p.id, SEATING[view.game]((i - mine + seated.length) % seated.length, seated.length, shape)]));
 }
 
 /** Straight to the side there is no room between the seat and the middle, so these bets hang below the name instead. */
 export const isSide = (s: Spot) => Math.abs(s.y - 50) < 8;
 
+/** At the bottom, your own cards are in the way of the middle, so at poker your bet lies just above them. */
+const isMine = (s: Spot) => s.y > 85 && Math.abs(s.x - 50) < 1;
+
 /** Where a seat's bet lies: part of the way toward the middle. */
-export const betSpot = (s: Spot, game: Game): Spot => isSide(s) ? { x: s.x, y: s.y + 8 } : ({
-  x: s.x + (50 - s.x) * 0.36,
-  // Blackjack hands are taller, so bets in front of the lower seats lie further in.
-  y: s.y + (50 - s.y) * (game === "blackjack" && s.y > 60 ? 0.72 : 0.44),
+export const betSpot = (s: Spot, game: Game): Spot => isSide(s) ? { x: s.x, y: s.y + 9 } : game === "poker" && isMine(s) ? { x: 58, y: 62 } : ({
+  // Straight across from you it would lie on the pot.
+  x: Math.abs(s.x - 50) < 1 && s.y < 30 ? 60 : s.x + (50 - s.x) * 0.36,
+  // Bets of the lower seats lie further in: blackjack hands are taller, and at a full poker table your cards are beside them.
+  y: s.y + (50 - s.y) * (isMine(s) ? 0.82 : game === "blackjack" && s.y > 60 ? 0.6 : game === "poker" && s.y > 75 ? 0.62 : 0.44),
 });
-export const POT: Spot = { x: 50, y: 35 };
+export const POT: Spot = { x: 50, y: 31 };
 /** The house: the blackjack dealer or the roulette wheel, where the pot would be in poker. */
 export const HOUSE: Spot = { x: 50, y: 18 };
 
@@ -62,7 +76,7 @@ const round = (n: number) => Math.round(n * 10) / 10;
 export function seatPlace(id: string, spots: Map<string, Spot>): CSSProperties {
   const { x, y } = spots.get(id)!;
   const gap = Math.min(50, ...[...spots].filter(([other, s]) => other !== id && Math.abs(s.y - y) < 30).map(([, s]) => Math.abs(s.x - x)));
-  return { left: `clamp(var(--half), ${x}%, 100% - var(--half))`, top: `${y}%`, "--gap": gap } as CSSProperties;
+  return { left: `clamp(var(--half), ${x}%, 100% - var(--half))`, "--x": `${x}%`, "--y": `${y}%`, "--gap": gap } as CSSProperties;
 }
 
 export const place = (s: Spot) => ({ left: `${s.x}%`, top: `${s.y}%` });
@@ -78,7 +92,16 @@ export function Stage({ view, floaters, armed, onPlace, lines, pen, onInk, child
   /** The game itself: cards, seats and bets. */
   children: ReactNode;
 }) {
-  const spots = seatSpots(view);
+  const [shape, setShape] = useState<Shape>("roomy");
+  const measure = useCallback((el: HTMLElement | null) => {
+    if (!el) return;
+    const see = () => setShape(shapeOf(el.clientWidth, el.clientHeight));
+    const watch = new ResizeObserver(see);
+    watch.observe(el);
+    see();
+    return () => watch.disconnect();
+  }, []);
+  const spots = seatSpots(view, shape);
 
   const line = useRef<{ pointer: number; chunk: InkChunk; origin: Spot; last: Spot; count: number; sent: number } | null>(null);
   const spotOf = (e: PointerEvent<HTMLDivElement>): Spot => {
@@ -130,8 +153,8 @@ export function Stage({ view, floaters, armed, onPlace, lines, pen, onInk, child
   };
 
   return (
-    <div className={`stage${armed || pen ? " armed" : ""}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-      <div className="felt" />
+    <div ref={measure} className={["stage", shape, `at-${view.game}`, spots.size > 6 && "full", (armed || pen) && "armed"].filter(Boolean).join(" ")} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+      {view.game !== "roulette" && <div className="felt" />}
       {/* Before everything else, so stickers always lie beneath cards, chips and names. */}
       {floaters.filter((f) => f.kind === "sticker").map((f) => {
         const origin = f.anchor ? spots.get(f.anchor) : { x: 0, y: 0 };
@@ -143,14 +166,15 @@ export function Stage({ view, floaters, armed, onPlace, lines, pen, onInk, child
           >{f.image ? <img src={f.image} alt={f.text} /> : f.text}</div>
         );
       })}
-      {children}
+      <TableShape value={shape}>{children}</TableShape>
       <Ink lines={lines} spots={spots} />
       {floaters.filter((f) => f.kind !== "sticker").map((f) => {
         const at = f.from && f.kind !== "chips" ? spots.get(f.from) ?? { x: 50, y: 92 } : f.at;
-        const vars = { ...place(at), "--tx": `${f.to?.x ?? 0}%`, "--ty": `${f.to?.y ?? 0}%` } as CSSProperties;
+        const to = f.toSeat ? spots.get(f.toSeat) : f.to;
+        const vars = { ...place(at), "--tx": `${to?.x ?? 0}%`, "--ty": `${to?.y ?? 0}%` } as CSSProperties;
         return (
           <div key={f.key} className={`floater ${f.kind}${f.from === view.you ? " own" : ""}`} style={vars}>
-            {f.kind === "chips" && <i className="disc" />}{f.text}
+            {f.amount && <Stack amount={f.amount} />}{f.text}
           </div>
         );
       })}
@@ -184,8 +208,9 @@ export function Burst() {
   );
 }
 
-export function Wager({ at, children }: { at?: Spot; children: ReactNode }) {
-  return <div className="bet" style={at && place(at)}><i className="disc" />{children}</div>;
+/** Chips someone has bet. More than one amount when a blackjack hand is split. */
+export function Wager({ at, bets }: { at?: Spot; bets: number[] }) {
+  return <div className="bet" style={at && place(at)}><Stack amount={bets.reduce((sum, n) => sum + n, 0)} />{bets.map(chips).join(" + ")}</div>;
 }
 
 /** A minus and how many times this person has bought back in. */
@@ -202,8 +227,8 @@ export function Plate({ p, dealer, clock }: { p: MemberView; dealer?: boolean; c
       {clock}
       <span className="who">
         {dealer && <abbr className="dealer" title="Dealer">D</abbr>}
-        {p.bot && <span title="Bot" role="img" aria-label="Bot">🤖</span>}
         <span className="name">{p.name}</span>
+        {p.bot && <abbr className="bot" title="Bot">BOT</abbr>}
         <Rebuys count={p.rebuys} />
       </span>
       <span className="stack">{chips(p.chips)}</span>

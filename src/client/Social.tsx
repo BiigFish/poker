@@ -4,14 +4,15 @@ import { GAME_IDS, GAMES, MAX_STICKER_TEXT, REACTIONS, SOUNDS, STICKERS, textOf,
 import { Custom } from "./Custom.tsx";
 import { uiFor } from "./games.tsx";
 import { History } from "./History.tsx";
-import { isCustomMuted, setCustomMuted } from "./sound.ts";
+import { Pens } from "./Ink.tsx";
+import { Slider } from "./Slider.tsx";
 import { chips, Rebuys } from "./Stage.tsx";
 import { load, save } from "./storage.ts";
 import type { MediaStore } from "./useMedia.ts";
 
-const TABS = ["Chat", "Stickers", "Sounds", "Players", "History"] as const;
+const TABS = ["Chat", "Draw", "Sounds", "Players", "History"] as const;
 
-export function Social({ view, active, chat, send, armed, setArmed, media, onError, playSound, onClose }: {
+export function Social({ view, active, chat, send, armed, setArmed, pen, setPen, media, onError, playSound, onClose }: {
   view: RoomView;
   /** The game being used, whose results the History tab shows until another is picked. */
   active: Game | null;
@@ -19,6 +20,8 @@ export function Social({ view, active, chat, send, armed, setArmed, media, onErr
   send: (m: ClientMessage) => void;
   armed: string | null;
   setArmed: (s: string | null) => void;
+  pen: string | null;
+  setPen: (color: string | null) => void;
   media: MediaStore;
   onError: (message: string) => void;
   playSound: (ref: string) => void;
@@ -30,22 +33,22 @@ export function Social({ view, active, chat, send, armed, setArmed, media, onErr
   const past = picked ?? active ?? "poker";
   const [words, setWords] = useState(() => load("poker.stickerText") ?? "");
   const writing = armed !== null && textOf(armed) !== null;
-  const [quiet, setQuiet] = useState(isCustomMuted);
   const log = useRef<HTMLDivElement>(null);
   useEffect(() => {
     log.current?.scrollTo(0, log.current.scrollHeight);
   }, [chat, tab]);
   const host = view.hostId === view.you;
+  // On phones the panel covers the tables.
+  const reveal = () => matchMedia("(max-width: 860px)").matches && onClose();
   const arm = (s: string) => {
     setArmed(armed === s ? null : s);
-    // On phones the panel covers the tables.
-    if (armed !== s && matchMedia("(max-width: 860px)").matches) onClose();
+    if (armed !== s) reveal();
   };
 
   return (
     <aside className="social">
       <nav>
-        {TABS.map((t) => <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>{t}</button>)}
+        <Slider label="Panel" options={TABS.map((t) => [t, t] as const)} value={tab} onPick={setTab} />
         <button className="close" aria-label="Close panel" onClick={onClose}>✕</button>
       </nav>
 
@@ -57,6 +60,9 @@ export function Social({ view, active, chat, send, armed, setArmed, media, onErr
               <p key={m.id}><b className={m.from === view.you ? "me" : ""}>{m.name}</b> {m.text}</p>
             ))}
           </div>
+          <div className="reactions" role="group" aria-label="React">
+            {REACTIONS.map((e) => <button key={e} aria-label={`React ${e}`} onClick={() => send({ t: "react", emoji: e })}>{e}</button>)}
+          </div>
           <form
             className="compose"
             onSubmit={(e) => {
@@ -66,13 +72,23 @@ export function Social({ view, active, chat, send, armed, setArmed, media, onErr
             }}
           >
             <input aria-label="Message" placeholder="Message" value={text} maxLength={300} onChange={(e) => setText(e.target.value)} />
-            <button>Send</button>
+            <button className="primary">Send</button>
           </form>
         </>
       )}
 
-      {tab === "Stickers" && (
+      {tab === "Draw" && (
         <div className="panel">
+          <h3>Draw on the table</h3>
+          <Pens
+            pen={pen}
+            setPen={(color) => {
+              setPen(color);
+              if (color) reveal();
+            }}
+          />
+          <p className="hint">{pen ? "Now drag on any table. Lines fade after a few seconds." : "Pick a color, then drag on any table."}</p>
+          <h3>Stickers</h3>
           <p className="hint">{armed ? "Now click the table to stick it." : "Pick one, then click the table. They peel off after a few seconds."}</p>
           <div className="grid">
             {STICKERS.map((s) => (
@@ -120,16 +136,6 @@ export function Social({ view, active, chat, send, armed, setArmed, media, onErr
             ))}
           </div>
           <Custom kind="sound" you={view.you} media={media} host={host} use={playSound} send={send} onError={onError} />
-          <label className="check">
-            <input
-              type="checkbox" checked={quiet}
-              onChange={(e) => {
-                setCustomMuted(e.target.checked);
-                setQuiet(e.target.checked);
-              }}
-            />
-            Mute players' own sounds for me
-          </label>
         </div>
       )}
 
@@ -162,16 +168,10 @@ export function Social({ view, active, chat, send, armed, setArmed, media, onErr
 
       {tab === "History" && (
         <>
-          <div className="which" role="group" aria-label="Game">
-            {GAME_IDS.map((g) => <button key={g} className="small" aria-pressed={past === g} onClick={() => setPicked(g)}>{GAMES[g]}</button>)}
-          </div>
+          <div className="which"><Slider label="Game" options={GAME_IDS.map((g) => [g, GAMES[g]] as const)} value={past} onPick={setPicked} /></div>
           <History rows={uiFor(view.games[past]).history} word={uiFor(view.games[past]).word} />
         </>
       )}
-
-      <div className="reactions" role="group" aria-label="React">
-        {REACTIONS.map((e) => <button key={e} aria-label={`React ${e}`} onClick={() => send({ t: "react", emoji: e })}>{e}</button>)}
-      </div>
     </aside>
   );
 }

@@ -3,7 +3,8 @@ import type * as B from "../shared/blackjack.ts";
 import type { Config } from "../shared/engine.ts";
 import type { HouseConfig } from "../shared/house.ts";
 import { GAME_IDS, GAMES, type AnyConfig, type Game } from "../shared/protocol.ts";
-import { isMuted, play, playBoard, setVolume, volumeOf, type Channel } from "./sound.ts";
+import { Slider } from "./Slider.tsx";
+import { isCustomMuted, isMuted, play, playBoard, setCustomMuted, setMuted, setVolume, volumeOf, type Channel } from "./sound.ts";
 
 interface Form<C> {
   fields: [keyof C & string, string][];
@@ -52,18 +53,18 @@ export function Settings({ tables, first, onClose }: { tables: Record<Game, Tabl
   return (
     <dialog ref={dialog} onClose={onClose}>
       <section>
-        <h2>Volume</h2>
+        <h2>Sound</h2>
         <Volume channel="game" label="Cards and game" sample={() => play("raise")} />
-        <Volume channel="board" label="Sounds" sample={() => playBoard("boing")} />
-        <p className="hint">{isMuted() ? "Sound is muted. Press Unmute to hear anything." : "Only changes what you hear. Saved as you go."}</p>
+        <Volume channel="board" label="Players' sounds" sample={() => playBoard("boing")} />
+        <Check label="Mute everything" start={isMuted} set={setMuted} />
+        <Check label="Mute sounds players added" start={isCustomMuted} set={setCustomMuted} />
+        <p className="hint">Only changes what you hear. Saved as you go.</p>
       </section>
       {tables ? (
         <>
           <section>
             <h2>Game settings</h2>
-            <div className="which" role="group" aria-label="Game">
-              {GAME_IDS.map((g) => <button key={g} type="button" className="small" aria-pressed={game === g} onClick={() => setGame(g)}>{GAMES[g]}</button>)}
-            </div>
+            <Slider label="Game" options={GAME_IDS.map((g) => [g, GAMES[g]] as const)} value={game} onPick={setGame} />
           </section>
           <Table key={game} game={game} {...tables[game]} close={close} />
         </>
@@ -71,6 +72,22 @@ export function Settings({ tables, first, onClose }: { tables: Record<Game, Tabl
         <div className="row"><button className="primary" onClick={close}>Done</button></div>
       )}
     </dialog>
+  );
+}
+
+function Check({ label, start, set }: { label: string; start: () => boolean; set: (on: boolean) => void }) {
+  const [on, setOn] = useState(start);
+  return (
+    <label>
+      {label}
+      <input
+        type="checkbox" checked={on}
+        onChange={(e) => {
+          set(e.target.checked);
+          setOn(e.target.checked);
+        }}
+      />
+    </label>
   );
 }
 
