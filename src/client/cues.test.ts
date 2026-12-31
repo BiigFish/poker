@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GameEvent } from "../shared/people.ts";
-import type { AnyView, BlackjackView, View } from "../shared/protocol.ts";
-import { blackjackHeadline, cuesFor, pokerHeadline } from "./cues.ts";
+import type { AnyView, BlackjackView, RouletteView, View } from "../shared/protocol.ts";
+import { houseHeadline, cuesFor, pokerHeadline } from "./cues.ts";
 
 const poker = (you: string, result: object | null, people: object[] = [], board: string[] = []) => ({
   game: "poker", you, handNo: 1, hand: { board, result },
@@ -11,6 +11,8 @@ const blackjack = (you: string, won: (number | null)[], phase = "done", options:
   game: "blackjack", you, handNo: 1, round: { phase }, options: { bet: null, insure: null, moves: [], ...options },
   people: won.map((w, i) => ({ id: ["ann", "ben", "cat"][i], name: ["ann", "ben", "cat"][i], won: w })),
 }) as unknown as BlackjackView;
+const roulette = (you: string, won: (number | null)[], phase = "done", options: object | null = null) =>
+  ({ ...blackjack(you, won, phase), game: "roulette", options }) as unknown as RouletteView;
 const names = (view: AnyView, events: GameEvent[], before: AnyView | null = null) => cuesFor(view, before, events).map(([s]) => s);
 
 const showdown = { showdown: true, winners: [{ id: "ann", amount: 1200 }], hands: { ann: { label: "Pair of Aces", best: [] } } };
@@ -50,6 +52,14 @@ describe("sounds", () => {
     expect(["ann", "ben", "cat"].map((id) => names(blackjack(id, [10, -10, 0]), events)))
       .toEqual([["reveal", "collect", "win"], ["reveal", "collect", "lose"], ["reveal", "collect", "over"]]);
   });
+  it("ring for roulette bets, then drop the ball and give each player their own result", () => {
+    expect(names(roulette("ann", [null], "bets", {}), [{ k: "bets" }])).toEqual(["turn"]);
+    expect(names(roulette("cat", [null], "bets"), [{ k: "bets" }])).toEqual([]);
+    expect(names(roulette("ann", [null], "bets", {}), [{ k: "ready", id: "ben" }])).toEqual(["check"]);
+    expect(names(roulette("ann", [null], "spin"), [{ k: "spin" }])).toEqual(["spin"]);
+    expect(["ann", "ben", "cat"].map((id) => names(roulette(id, [35, -10, null]), [{ k: "collect" }, { k: "win", id: "ann", amount: 35 }])))
+      .toEqual([["collect", "land", "win"], ["collect", "land", "lose"], ["collect", "land", "over"]]);
+  });
 });
 
 describe("headlines", () => {
@@ -64,9 +74,11 @@ describe("headlines", () => {
     expect(pokerHeadline(poker("ben", two))).toEqual({ title: "ann +50, You +40", detail: null, mine: true });
   });
   it("say how blackjack went for you, or for the table if you sat out", () => {
-    const titles = (won: (number | null)[]) => blackjackHeadline(blackjack("ann", won))?.title;
+    const titles = (won: (number | null)[]) => houseHeadline(blackjack("ann", won))?.title;
     expect([titles([15]), titles([-10]), titles([0])]).toEqual(["You win 15", "You lose 10", "You break even"]);
     expect([titles([null, 20, -5]), titles([null, -5]), titles([null, 0])]).toEqual(["ben +20", "House wins", "Nobody wins"]);
-    expect(blackjackHeadline(blackjack("ann", [null], "play"))).toBeNull();
+    expect(houseHeadline(blackjack("ann", [null], "play"))).toBeNull();
+    expect(houseHeadline(roulette("ann", [35]))).toEqual({ title: "You win 35", detail: null, mine: true });
+    expect(houseHeadline(roulette("ann", [null], "spin"))).toBeNull();
   });
 });

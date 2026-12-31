@@ -1,14 +1,36 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { total, type Move, type Outcome } from "../shared/blackjack.ts";
 import type { BlackjackView, PlayerView } from "../shared/protocol.ts";
-import { blackjackHeadline } from "./cues.ts";
+import { Amount, inRange, Presets, useKeys, useOnce } from "./controls.tsx";
+import { houseHeadline } from "./cues.ts";
+import type { GameUi } from "./games.tsx";
+import { houseStatus, houseUi } from "./house.ts";
+import { everyone } from "./History.tsx";
 import { PlayingCard } from "./PlayingCard.tsx";
 import { quipFor } from "./quips.ts";
 import { Announce, betSpot, Burst, chips, Clock, isSide, Plate, Progress, seatPlace, seatSpots, Wager, type Spot } from "./Stage.tsx";
 
 const OUTCOME: Record<Outcome, string> = { blackjack: "Win", win: "Win", push: "Push", lose: "Lose", bust: "Bust" };
 
-export function BlackjackTable({ view, deadline, lobby }: { view: BlackjackView; deadline: number | null; lobby: ReactNode }) {
+export function blackjackUi(view: BlackjackView): GameUi {
+  const { bet, insure, moves } = view.options;
+  const me = view.people.find((p) => p.id === view.you);
+  const deciding = !!bet || insure !== null || moves.length > 0;
+  return {
+    ...houseUi(view),
+    deciding,
+    awaited: deciding && !(bet && me?.bet),
+    leaveWarning: view.round && view.round.phase !== "done" && me?.hands.length
+      ? "Leave the table? Your hand stands, and your bet stays in until the round ends." : null,
+    history: everyone(view.history, view.you),
+    // Only lost bets go to the dealer.
+    paysIn: () => view.people.filter((p) => (p.won ?? 0) < 0).map((p) => p.id),
+    table: (props) => <BlackjackTable view={view} {...props} />,
+    controls: (props) => <BlackjackActions view={view} {...props} />,
+  };
+}
+
+function BlackjackTable({ view, deadline, lobby }: { view: BlackjackView; deadline: number | null; lobby: ReactNode }) {
   const spots = seatSpots(view);
   const { round } = view;
   const phase = round?.phase;
@@ -43,7 +65,7 @@ export function BlackjackTable({ view, deadline, lobby }: { view: BlackjackView;
               </>
             ) : (
               <>
-                {phase === "done" ? <Announce headline={blackjackHeadline(view)} /> : <span className="hint">Blackjack pays 3 to 2</span>}
+                {phase === "done" ? <Announce headline={houseHeadline(view)} /> : <span className="hint">Blackjack pays 3 to 2</span>}
                 {view.pause && <Progress key={`${view.handNo}-${phase}-${round.dealer.length}`} {...view.pause} />}
               </>
             )}
@@ -74,13 +96,7 @@ function Seat({ p, view, spots, order, deadline }: { p: PlayerView; view: Blackj
   const you = p.id === view.you;
   const spot = spots.get(p.id)!;
   const { round } = view;
-  const status = p.won !== null ? (p.won > 0 ? `+${chips(p.won)}` : p.won < 0 ? `−${chips(-p.won)}` : "Even")
-    : !p.connected ? "Offline"
-    : p.standing ? "Leaving"
-    : p.away ? "Away"
-    : p.chips + p.bet < view.config.minBet && !p.hands.length ? (p.chips ? "Low on chips" : "Out of chips")
-    : p.insurance > 0 && p.lastAction === "Insured" ? `Insured ${chips(p.insurance)}`
-    : p.lastAction;
+  const status = houseStatus(p, view, p.bet > 0 || p.hands.length > 0) ?? (p.insurance > 0 && p.lastAction === "Insured" ? `Insured ${chips(p.insurance)}` : p.lastAction);
   const bets = isSide(spot) && round?.phase !== "done" && betsOf(p);
   const from = { "--dx": `${50 - spot.x}cqw`, "--dy": `${20 - spot.y}cqh` } as CSSProperties;
   return (
@@ -124,37 +140,12 @@ function Seat({ p, view, spots, order, deadline }: { p: PlayerView; view: Blackj
 }
 
 /** Betting, insurance or playing, whichever the server says is open to you. Mounted fresh for every decision. */
-export function BlackjackActions({ view, act, sitOut }: { view: BlackjackView; act: (m: Move) => void; sitOut: () => void }) {
+function BlackjackActions({ view, act, sitOut }: { view: BlackjackView; act: (m: Move) => void; sitOut: () => void }) {
   const { bet, insure, moves } = view.options;
   if (bet) return <Bet view={view} bet={bet} act={act} sitOut={sitOut} />;
   if (insure !== null) return <Insure most={insure} act={act} />;
   return <Moves view={view} moves={moves} act={act} />;
 }
-
-function Amount({ label, min, max, step, value, setValue, children }: {
-  label: string; min: number; max: number; step: number; value: string; setValue: (v: string) => void; children?: ReactNode;
-}) {
-  const n = Number(value);
-  const clamp = (x: number) => Math.min(max, Math.max(min, x));
-  return (
-    <div className="sizing">
-      {children}
-      <input
-        type="range" aria-label={label} min={min} max={max} step={1} value={clamp(n || 0)}
-        onChange={(e) => {
-          const x = Number(e.target.value);
-          setValue(String(x === max ? x : clamp(Math.round(x / step) * step)));
-        }}
-      />
-      <input
-        className="amount" aria-label={`${label}, exact`} inputMode="numeric" value={value} aria-invalid={!inRange(value, min, max)}
-        onFocus={(e) => e.target.select()}
-        onChange={(e) => setValue(e.target.value.replace(/\D/g, ""))}
-      />
-    </div>
-  );
-}
-const inRange = (value: string, min: number, max: number) => value !== "" && Number(value) >= min && Number(value) <= max;
 
 function Bet({ view, bet: { min, max, suggested }, act, sitOut }: {
   view: BlackjackView; bet: NonNullable<BlackjackView["options"]["bet"]>; act: (m: Move) => void; sitOut: () => void;
@@ -173,12 +164,7 @@ function Bet({ view, bet: { min, max, suggested }, act, sitOut }: {
       }}
     >
       <Amount label="Bet amount" min={min} max={max} step={min} value={value} setValue={setValue}>
-        <div className="presets">
-          <button type="button" onClick={() => set(min)}>Min</button>
-          <button type="button" onClick={() => set(amount / 2)}>½</button>
-          <button type="button" onClick={() => set(amount * 2)}>×2</button>
-          <button type="button" onClick={() => set(max)}>Max</button>
-        </div>
+        <Presets options={[["Min", () => set(min)], ["½", () => set(amount / 2)], ["×2", () => set(amount * 2)], ["Max", () => set(max)]]} />
       </Amount>
       <div className="moves">
         <button type="button" onClick={sitOut}>Sit out</button>
@@ -188,21 +174,6 @@ function Bet({ view, bet: { min, max, suggested }, act, sitOut }: {
       </div>
     </form>
   );
-}
-
-/** Stops a double click from sending twice, but gives the buttons back if the server never answers. */
-function useOnce(act: (m: Move) => void): [boolean, (m: Move) => void] {
-  const [sent, setSent] = useState(false);
-  useEffect(() => {
-    if (!sent) return;
-    const id = setTimeout(() => setSent(false), 2500);
-    return () => clearTimeout(id);
-  }, [sent]);
-  return [sent, (m) => {
-    if (sent) return;
-    setSent(true);
-    act(m);
-  }];
 }
 
 function Insure({ most, act }: { most: number; act: (m: Move) => void }) {
@@ -231,14 +202,9 @@ const MOVES = [["hit", "Hit", "h"], ["stand", "Stand", "s"], ["double", "Double"
 function Moves({ view, moves, act }: { view: BlackjackView; moves: BlackjackView["options"]["moves"]; act: (m: Move) => void }) {
   const [sent, go] = useOnce(act);
   const open = MOVES.filter(([kind]) => moves.includes(kind));
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || (e.target as HTMLElement).closest("input, dialog")) return;
-      const move = open.find(([, , key]) => key === e.key);
-      if (move) go({ kind: move[0] });
-    };
-    addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
+  useKeys((key) => {
+    const move = open.find(([, , k]) => k === key);
+    if (move) go({ kind: move[0] });
   });
   const bet = view.people.find((p) => p.id === view.you)!.hands[view.round!.hand]!.bet;
   return (

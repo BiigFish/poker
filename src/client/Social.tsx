@@ -2,15 +2,19 @@ import { useEffect, useRef, useState } from "react";
 import { MAX_SEATS } from "../shared/engine.ts";
 import { MAX_STICKER_TEXT, REACTIONS, SOUNDS, STICKERS, textOf, textRef, type ChatMessage, type ClientMessage, type Game, type SoundId, type TableView } from "../shared/protocol.ts";
 import { Custom } from "./Custom.tsx";
+import type { PastRow } from "./games.tsx";
+import { History } from "./History.tsx";
 import { isCustomMuted, setCustomMuted } from "./sound.ts";
 import { chips, Rebuys } from "./Stage.tsx";
 import { load, save } from "./storage.ts";
 import type { MediaStore } from "./useMedia.ts";
 
-const TABS = ["Chat", "Stickers", "Sounds", "Players"] as const;
+const TABS = ["Chat", "Stickers", "Sounds", "Players", "History"] as const;
 
-export function Social({ view, chat, send, armed, setArmed, media, onError, playSound, onClose }: {
+export function Social({ view, word, history, chat, send, armed, setArmed, media, onError, playSound, onClose }: {
   view: TableView & { game: Game };
+  word: string;
+  history: PastRow[];
   chat: ChatMessage[];
   send: (m: ClientMessage) => void;
   armed: string | null;
@@ -153,6 +157,8 @@ export function Social({ view, chat, send, armed, setArmed, media, onError, play
         )}
         </div>
       )}
+
+      {tab === "History" && <History rows={history} word={word} />}
 
       <div className="reactions" role="group" aria-label="React">
         {REACTIONS.map((e) => <button key={e} aria-label={`React ${e}`} onClick={() => send({ t: "react", emoji: e })}>{e}</button>)}

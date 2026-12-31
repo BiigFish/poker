@@ -1,13 +1,13 @@
 /** Which sounds a change at the table makes for this player, and how the end of a hand is announced. */
 import type { GameEvent } from "../shared/people.ts";
-import type { AnyView, BlackjackView, View } from "../shared/protocol.ts";
+import type { AnyView, BlackjackView, RouletteView, View } from "../shared/protocol.ts";
 import type { GameSound } from "./sound.ts";
 
 /** A sound, and how many seconds to wait before it. */
 export type Cue = [sound: GameSound, after: number];
 
-/** Blackjack borrows poker's sounds. Everything else is named after its own. */
-const BORROWED = { flip: "reveal", hit: "board", stand: "check", bet: "call", insure: "call", double: "raise", split: "raise", bust: "fold" } as const;
+/** The other games borrow poker's sounds. Everything else is named after its own. */
+const BORROWED = { flip: "reveal", hit: "board", stand: "check", bet: "call", insure: "call", double: "raise", split: "raise", bust: "fold", ready: "check" } as const;
 
 export function cuesFor(view: AnyView, before: AnyView | null, events: GameEvent[]): Cue[] {
   const cues: Cue[] = [];
@@ -19,6 +19,7 @@ export function cuesFor(view: AnyView, before: AnyView | null, events: GameEvent
   }
 
   const asked = events.some((e) => e.k === "turn" && e.id === view.you)
+    || (view.game === "roulette" && has("bets") && view.options !== null)
     || (view.game === "blackjack" && ((has("bets") && view.options.bet !== null)
       || (view.options.insure !== null && !(before?.game === "blackjack" && before.options.insure !== null))));
   // Clear of the cards that land at the same moment.
@@ -32,8 +33,9 @@ export function cuesFor(view: AnyView, before: AnyView | null, events: GameEvent
       cues.push([winners.some((w) => w.id === view.you) ? "win" : me?.inHand && !me.folded ? "lose" : "over", showdown ? 0.6 : 0.15]);
     } else if (!has("show") && turnedUp(view, before)) cues.push(["show", 0]);
   } else if (has("collect")) {
+    if (view.game === "roulette") cues.push(["land", 0]);
     const won = view.people.find((p) => p.id === view.you)?.won ?? 0;
-    cues.push([won > 0 ? "win" : won < 0 ? "lose" : "over", has("flip") ? 0.6 : 0.15]);
+    cues.push([won > 0 ? "win" : won < 0 ? "lose" : "over", has("flip") || view.game === "roulette" ? 0.6 : 0.15]);
   }
   return cues;
 }
@@ -64,15 +66,16 @@ export function pokerHeadline(view: View): Headline | null {
   };
 }
 
-/** Your own result, or for those not in the round, who beat the dealer. */
-export function blackjackHeadline(view: BlackjackView): Headline | null {
+/** Your own result, or for those not in the round, who beat the house. */
+export function houseHeadline(view: BlackjackView | RouletteView): Headline | null {
   if (view.round?.phase !== "done") return null;
   const won = view.people.find((p) => p.id === view.you)?.won ?? null;
   if (won !== null) {
     return { title: won > 0 ? `You win ${chips(won)}` : won < 0 ? `You lose ${chips(-won)}` : "You break even", detail: null, mine: won > 0 };
   }
-  const winners = view.people.filter((p) => (p.won ?? 0) > 0);
+  const people: { name: string; won: number | null }[] = view.people;
+  const winners = people.filter((p) => (p.won ?? 0) > 0);
   const title = winners.map((p) => `${p.name} +${chips(p.won!)}`).join(", ")
-    || (view.people.some((p) => (p.won ?? 0) < 0) ? "House wins" : "Nobody wins");
+    || (people.some((p) => (p.won ?? 0) < 0) ? "House wins" : "Nobody wins");
   return { title, detail: null, mine: false };
 }

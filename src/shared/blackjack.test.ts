@@ -310,6 +310,18 @@ describe("what players receive", () => {
   });
 });
 
+it("adds a round to the history when it is settled, for those who played", () => {
+  const x = table(2, "Ts 6h 9d Td 9h");
+  x.start(50);
+  const past = (id: string) => viewFor(x.t, id, x.ctx.now).history;
+  expect(past("p0")).toEqual([]);
+  x.next(); // p1 never bets, so the cards are dealt when time runs out
+  x.play(0, "stand");
+  expect(past("p0")).toEqual([]);
+  x.finish();
+  for (const id of ["p0", "p1"]) expect(past(id)).toEqual([{ no: 1, players: [{ id: "p0", name: "P0", won: 50 }] }]);
+});
+
 it("tells players how long a pause lasts, but not while someone has to decide", () => {
   const x = table(1, "Ts 6h 9d Td 9h");
   const seen = (now = x.ctx.now) => viewFor(x.t, "p0", now);

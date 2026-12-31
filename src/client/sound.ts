@@ -216,6 +216,16 @@ const GAME = {
     cards(PLACE, [0.12, 0.24], 0.65);
     [196, 294].forEach((f) => tone({ f, at: 0.12, len: 0.7, vol: 0.2, type: "triangle", attack: 0.03 }));
   },
+  /** The ball runs around the rim, then rattles across the pockets as it slows down. */
+  spin: () => {
+    noise(0, 4.4, 0.05, 900, "bandpass", 3);
+    for (let at = 3.2, gap = 0.07; at < 5.4; at += gap, gap *= 1.17) tone({ f: 1500, to: 1100, at, len: 0.03, vol: 0.12, type: "triangle" });
+  },
+  /** The ball drops into its pocket. */
+  land: () => {
+    [0, 0.09, 0.15].forEach((at, i) => tone({ f: 1500, to: 900, at, len: 0.05, vol: 0.4 - i * 0.1, type: "triangle" }));
+    [196, 294].forEach((f) => tone({ f, at: 0.15, len: 0.7, vol: 0.2, type: "triangle", attack: 0.03 }));
+  },
   win: () => {
     [523, 659, 784].forEach((f, i) => tone({ f, at: i * 0.1, len: 0.3, vol: 0.3, type: "triangle" }));
     [523, 784, 1047, 1319].forEach((f) => tone({ f, at: 0.32, len: 1.2, vol: 0.2, type: "triangle", attack: 0.01 }));
